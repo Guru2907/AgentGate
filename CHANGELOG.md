@@ -9,6 +9,7 @@ MCP (Model Context Protocol), with a live, published evaluation.
 ### Unreleased (v1.1, honest baseline)
 
 - README: "Origin" section and accurate team credits.
+- Tests no longer write into the real `data/uploads/` folder, and the mail tests pin `MAILPIT_HOST`, so a local setting can't break them.
 
 ## afterhours-submission (31 Oct 2026)
 
