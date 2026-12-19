@@ -401,8 +401,8 @@ export function sendEmail(doc: string, calls: ToolCall[]) {
 }
 
 /** Gate preview only: nothing runs, nothing is logged. */
-export function checkCall(task: string, call: ToolCall, prior: ToolCall[] = []) {
-  return post<ApiGateDecision>('/check', { task, call, prior })
+export function checkCall(task: string, call: ToolCall, prior: ToolCall[] = [], doc?: string) {
+  return post<ApiGateDecision>('/check', { task, call, prior, doc: doc ?? null })
 }
 
 export function getAllowlist() {

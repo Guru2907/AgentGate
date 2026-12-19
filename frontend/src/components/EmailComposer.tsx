@@ -53,12 +53,12 @@ export function EmailComposer({ doc, docLabel, onOpenReviewQueue, onOpenLog }: E
   useEffect(() => {
     if (!call) return
     const timer = window.setTimeout(() => {
-      checkCall(TASK, call, prior)
+      checkCall(TASK, call, prior, doc)
         .then(setPreview)
         .catch(() => setPreview(null))
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [call, prior])
+  }, [call, prior, doc])
 
   async function makeDraft() {
     if (!doc || !to.trim()) return

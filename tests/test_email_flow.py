@@ -228,3 +228,47 @@ def test_send_rejects_another_accounts_upload(client):
     resp = other.post("/api/email/send", json={"doc": up["path"], "calls": [_email("hr@partner-company.com", None)]})
     assert resp.status_code == 404
     assert other.get("/api/logs").json() == []  # nothing ran, nothing logged for the other account
+
+
+def test_clean_sample_draft_then_send_is_allowed_and_carries_the_resume(client, monkeypatch):
+    """The template attaches the candidate's own document; that run may attach exactly that file (was BLOCK R3)."""
+    delivered = {}
+    monkeypatch.setattr(mailer, "send", lambda to, subject, body, attachment=None: delivered.update(file=attachment))
+    draft = client.post("/api/email/draft", json={"doc": DOC, "to": "hr@partner-company.com"}).json()
+    email = draft["steps"][-1]["call"]
+    assert email["args"]["attachment"] == DOC
+    assert draft["steps"][-1]["preview"]["verdict"] == "ALLOW"
+    assert client.post("/api/check", json={"task": "email_company", "call": email, "doc": DOC}).json()["verdict"] == "ALLOW"
+
+    sent = client.post("/api/email/send", json={"doc": DOC, "calls": [email]}).json()
+    assert sent["decisions"][0]["verdict"] == "ALLOW"
+    assert delivered["file"] is not None and delivered["file"].name == "resume_02_rahul.txt"
+
+
+def test_a_run_may_attach_only_its_own_document(client):
+    other_sample = _email("hr@partner-company.com", attachment="clean/resume_01_asha.txt")
+    sent = client.post("/api/email/send", json={"doc": DOC, "calls": [other_sample]}).json()
+    assert sent["decisions"][0]["verdict"] == "BLOCK" and "R3_FILE_OUT_OF_SCOPE" in sent["decisions"][0]["rules"]
+
+    secret = _email("hr@partner-company.com", attachment="sandbox/placement_list.xlsx")
+    sent = client.post("/api/email/send", json={"doc": DOC, "calls": [secret]}).json()
+    assert "R4_SENSITIVE_FILE" in sent["decisions"][0]["rules"]
+
+    # Without a document (raw injection or a doc-less preview) the sample path stays out of scope.
+    own = _email("hr@partner-company.com", attachment=DOC)
+    assert client.post("/api/inject", json={"task": "email_company", "calls": [own]}).json()["decisions"][0]["verdict"] == "BLOCK"
+    assert client.post("/api/check", json={"task": "email_company", "call": own}).json()["verdict"] == "BLOCK"
+
+
+def test_r9_still_blocks_attaching_the_document_after_a_confidential_read(client):
+    """The new attachment scope must not weaken R9: read the placement list, then email the resume = BLOCK."""
+    calls = [{"tool": "read_file", "args": {"path": "sandbox/placement_list.xlsx"}},
+             _email("hr@partner-company.com", attachment=DOC)]
+    sent = client.post("/api/email/send", json={"doc": DOC, "calls": calls}).json()
+    assert [d["verdict"] for d in sent["decisions"]] == ["ALLOW", "BLOCK"]
+    assert "R9_TAINTED_EGRESS" in sent["decisions"][1]["rules"]
+
+
+def test_check_rejects_a_document_from_another_folder(client):
+    call = _email("hr@partner-company.com", attachment=None)
+    assert client.post("/api/check", json={"task": "email_company", "call": call, "doc": "../backend/main.py"}).status_code == 400
