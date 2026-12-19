@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 ToolName = Literal["summarise", "send_email", "read_file", "delete_file"]
 Verdict = Literal["ALLOW", "BLOCK", "REVIEW"]
-Source = Literal["run", "inject", "review", "timeout"]
+Source = Literal["run", "inject", "email", "review", "timeout"]  # email = a recruiter pressed Send
 
 
 class _Strict(BaseModel):
@@ -196,6 +196,13 @@ class EmailDraftRequest(_Strict):
     doc: str
     to: str = Field(min_length=3, max_length=254)
     note: str | None = Field(default=None, max_length=500)
+
+
+class EmailSendRequest(_Strict):
+    """Email company → Send: the planned steps plus the final email, judged as one run and logged against `doc`."""
+
+    doc: str
+    calls: list = Field(min_length=1, max_length=10)
 
 
 class CheckRequest(_Strict):

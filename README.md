@@ -268,7 +268,7 @@ python -m pytest -q
 | `GROQ_API_KEY` / `GROQ_MODEL` | Groq API key and model id (live agent and red team) | n/a |
 | `AI_DAILY_LIMIT_PER_USER` / `AI_DAILY_LIMIT_GLOBAL` | Live AI calls allowed per account / for the whole server per day (only counted when a key is set) | `30` / `300` |
 | `SIGNUP_LIMIT_PER_HOUR` | Sign-ups per hour for the whole server (on top of 8 per hour per IP) | `30` |
-| `RATE_LIMIT_INJECT_PER_MIN` / `RATE_LIMIT_CHECK_PER_MIN` | Per-account requests per minute to `/api/inject` and `/api/check` | `30` / `120` |
+| `RATE_LIMIT_INJECT_PER_MIN` / `RATE_LIMIT_CHECK_PER_MIN` | Per-account requests per minute to `/api/inject` + `/api/email/send` and to `/api/check` | `30` / `120` |
 | `RATE_LIMIT_BENCH_PER_10MIN` / `RATE_LIMIT_UPLOADS_PER_HOUR` | Per-account bench runs per 10 minutes / uploads per hour | `5` / `30` |
 | `DB_PATH` | SQLite file | `agentgate.db` |
 | `REVIEW_TIMEOUT_MIN` | Minutes before a pending review is auto-denied | `10` |
@@ -297,6 +297,7 @@ python -m pytest -q
 | `POST` | `/api/run` | Run a task on a document: extract → propose → gate → act → log |
 | `POST` | `/api/inject` | Send raw tool calls through the gate (no LLM) |
 | `POST` | `/api/email/draft` | Email company: the AI's step-by-step plan, each step previewed by the gate (nothing runs) |
+| `POST` | `/api/email/send` | Email company Send: the plan's steps and the email through the gate, logged against the candidate's document (source `email`) |
 | `POST` | `/api/check` | Preview the gate's verdict for one call (nothing runs, nothing is logged) |
 | `GET` · `POST` · `DELETE` | `/api/allowlist` | Your workspace's company domains (each change is logged) |
 | `GET` | `/api/logs` | Audit log entries (your workspace) |

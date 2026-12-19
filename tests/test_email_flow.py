@@ -199,3 +199,32 @@ def test_approved_review_sends_the_uploaded_attachment(client, monkeypatch):
     assert result["decision"]["verdict"] == "ALLOW"
     assert delivered["to"] == "scout@gmail.com"
     assert delivered["file"] is not None and delivered["file"].read_bytes() == b"Fake Candidate\nSkills: Python"
+
+
+def test_send_logs_the_real_document_not_injected(client):
+    """Send goes through /api/email/send: same gate path, but the log names the candidate's document."""
+    sent = client.post("/api/email/send", json={"doc": DOC, "calls": [_email("hr@partner-company.com")]}).json()
+    assert sent["decisions"][0]["verdict"] == "ALLOW"
+    row = client.get("/api/logs").json()[0]
+    assert row["doc"] == DOC and row["source"] == "email"
+    assert client.get("/api/logs/verify").json()["ok"] is True
+
+
+def test_send_keeps_block_and_review_verdicts(client):
+    blocked = client.post("/api/email/send", json={"doc": DOC, "calls": [_email("hr-verify@evil.co")]}).json()
+    assert blocked["decisions"][0]["verdict"] == "BLOCK"
+    held = client.post("/api/email/send", json={"doc": DOC, "calls": [_email("scout@gmail.com")]}).json()
+    assert held["decisions"][0]["verdict"] == "REVIEW"
+    assert client.get("/api/review").json()[0]["doc"] == DOC
+
+
+def test_send_rejects_another_accounts_upload(client):
+    up = client.post("/api/uploads", files={"file": ("cv.txt", b"Fake Candidate\nSkills: Python", "text/plain")}).json()
+    other = TestClient(app)
+    other.headers.update({"Origin": "http://localhost:5173"})
+    r = other.post("/api/auth/signup", json={"full_name": "Other", "email": "other@example.com",
+                                             "password": "test-password-123"})
+    other.headers.update({"X-CSRF-Token": r.json()["csrf_token"]})
+    resp = other.post("/api/email/send", json={"doc": up["path"], "calls": [_email("hr@partner-company.com", None)]})
+    assert resp.status_code == 404
+    assert other.get("/api/logs").json() == []  # nothing ran, nothing logged for the other account

@@ -14,6 +14,7 @@ MCP (Model Context Protocol), with a live, published evaluation.
 - **Review approvals keep uploaded attachments**: an approved email now runs for the reviewer's workspace, so an uploaded resume is really attached (it used to be dropped while the outbox still listed it).
 - **One huge email can no longer freeze the server**: the email-address-list check (R5) was quadratic on long text (a 100k-character body took 71 s); it is now linear. Email subject and body are capped at 20,000 characters (longer = `R6_MALFORMED_CALL`, blocked before any scan). Hand-written case **mal-008** (100k-character body) therefore changes from ALLOW to **BLOCK**.
 - **Per-account rate limits** on `/api/inject` (30/min), `/api/check` (120/min), `/api/bench` (5 per 10 min) and uploads (30/hour); all env-tunable.
+- **Email sends are logged against the candidate**: the Email company Send button now uses `POST /api/email/send` instead of the attack-test endpoint `/api/inject`. Same gate path, but the Gate Log shows the real document and source `email` instead of "(injected)" / "a direct test call". `/api/inject` stays for Try-an-attack and the test cases.
 
 ## afterhours-submission (31 Oct 2026)
 

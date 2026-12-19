@@ -30,6 +30,7 @@ from backend.schemas import (
     DeleteAccountRequest,
     Decision,
     DomainRequest,
+    EmailSendRequest,
     EmailDraftRequest,
     InjectRequest,
     LoginRequest,
@@ -919,7 +920,7 @@ def tests_manual(_: dict = Depends(auth.require_user)) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-# --- Email company: draft -> preview -> send (send = /api/inject, the normal gate path) -----------
+# --- Email company: draft -> preview -> send (send = /api/email/send, the same gate path as /api/run) ---
 
 EMAIL_TASK = "email_company"
 
@@ -1041,6 +1042,20 @@ def draft_email(req: EmailDraftRequest, session: dict = Depends(auth.require_wri
         "calls": [s["call"] for s in steps],
         "previews": [s["preview"] for s in steps],
     }
+
+
+@app.post("/api/email/send")
+def send_company_email(req: EmailSendRequest, session: dict = Depends(auth.require_write_user)) -> RunResult:
+    """Send: the plan's earlier steps and the email, through the same _process path as /api/run and /api/inject.
+
+    Unlike /api/inject (attack testing), the log records the real document and source "email", so every
+    recruiter send is traceable to the candidate it was about.
+    """
+    _limit_action(session, "inject")  # same budget as raw injections
+    workspace_id = session["workspace_id"]
+    text = _read_doc(_resolve_doc(req.doc, workspace_id))  # also rejects another workspace's upload
+    return _process(EMAIL_TASK, req.doc, req.calls, "email", text=text, workspace_id=workspace_id,
+                    policy=workspace_policy(workspace_id))
 
 
 @app.post("/api/check")

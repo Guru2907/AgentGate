@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { Inbox, Paperclip, RotateCcw, ScrollText, Send, ShieldX, Sparkles, TriangleAlert, UserCheck, X } from 'lucide-react'
 
 import type { RunResult, ToolCall } from '@/types'
-import { api, ApiError, checkCall, draftEmail, getAllowlist, type ApiEmailDraft, type ApiGateDecision } from '@/api'
+import { ApiError, checkCall, draftEmail, getAllowlist, sendEmail, type ApiEmailDraft, type ApiGateDecision } from '@/api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -79,11 +79,11 @@ export function EmailComposer({ doc, docLabel, onOpenReviewQueue, onOpenLog }: E
   }
 
   async function send() {
-    if (!call) return
+    if (!call || !doc) return
     setSending(true)
     try {
       // The whole plan in one real run: the gate sees the earlier steps first (R9/R10 use them), everything is logged.
-      const result = await api.inject(TASK, [...prior, call])
+      const result = await sendEmail(doc, [...prior, call])
       const log = await refresh()
       setSent({ result, logId: log?.at(-1)?.id ?? null })
       const verdict = result.decisions[result.decisions.length - 1]?.verdict
