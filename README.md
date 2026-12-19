@@ -268,6 +268,8 @@ python -m pytest -q
 | `GROQ_API_KEY` / `GROQ_MODEL` | Groq API key and model id (live agent and red team) | n/a |
 | `AI_DAILY_LIMIT_PER_USER` / `AI_DAILY_LIMIT_GLOBAL` | Live AI calls allowed per account / for the whole server per day (only counted when a key is set) | `30` / `300` |
 | `SIGNUP_LIMIT_PER_HOUR` | Sign-ups per hour for the whole server (on top of 8 per hour per IP) | `30` |
+| `RATE_LIMIT_INJECT_PER_MIN` / `RATE_LIMIT_CHECK_PER_MIN` | Per-account requests per minute to `/api/inject` and `/api/check` | `30` / `120` |
+| `RATE_LIMIT_BENCH_PER_10MIN` / `RATE_LIMIT_UPLOADS_PER_HOUR` | Per-account bench runs per 10 minutes / uploads per hour | `5` / `30` |
 | `DB_PATH` | SQLite file | `agentgate.db` |
 | `REVIEW_TIMEOUT_MIN` | Minutes before a pending review is auto-denied | `10` |
 | `APP_ORIGINS` | Origins allowed to call the API | `http://localhost:5173,http://127.0.0.1:5173` |

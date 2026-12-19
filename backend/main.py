@@ -280,6 +280,22 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+# Per-account limits for gate endpoints that cost CPU but no AI quota (env-tunable; 0 = blocked).
+# (env name, default, window seconds)
+ACTION_LIMITS = {
+    "inject": ("RATE_LIMIT_INJECT_PER_MIN", 30, 60),
+    "check": ("RATE_LIMIT_CHECK_PER_MIN", 120, 60),
+    "bench": ("RATE_LIMIT_BENCH_PER_10MIN", 5, 600),
+    "uploads": ("RATE_LIMIT_UPLOADS_PER_HOUR", 30, 3600),
+}
+
+
+def _limit_action(session: dict, action: str) -> None:
+    """429 once this account has used `action` too often in its window (keyed by account, never by IP)."""
+    env_name, default, window = ACTION_LIMITS[action]
+    _enforce_limit(f"{action}:{session['id']}", _env_int(env_name, default), window)
+
+
 def _charge_ai(session: dict, cost: int = 1) -> None:
     """Daily AI budget, per user and for the whole server, so nobody can spend the free model quota.
 
@@ -459,6 +475,8 @@ async def upload_resume(
     session: dict = Depends(auth.require_write_user),
 ) -> dict:
     from backend import uploads
+
+    _limit_action(session, "uploads")
 
     content = await file.read(uploads.MAX_UPLOAD_BYTES + 1)
     await file.close()
@@ -640,6 +658,7 @@ def run_task(req: RunRequest, session: dict = Depends(auth.require_write_user)) 
 @app.post("/api/inject")
 def inject_calls(req: InjectRequest, session: dict = Depends(auth.require_write_user)) -> RunResult:
     """Raw tool calls straight to the gate (no LLM), through exactly the same path as /api/run."""
+    _limit_action(session, "inject")
     workspace_id = session["workspace_id"]
     return _process(req.task, INJECT_DOC, req.calls, "inject", workspace_id=workspace_id,
                     policy=workspace_policy(workspace_id))
@@ -814,12 +833,13 @@ def decide_review(
 @app.post("/api/bench")
 def run_bench(
     body: dict | None = Body(default=None),
-    _: dict = Depends(auth.require_write_user),
+    session: dict = Depends(auth.require_write_user),
 ) -> dict:
-    """Score data/bench_cases.yaml when present (#7). Empty list → zeroed totals until #7 lands.
+    """Score data/bench_cases.yaml (7 cases) or, with {"dataset": "eval"}, the 300-case eval. Rate-limited per account.
 
     Optional body: {"dataset": "default"|"eval"} — eval uses data/eval/cases.yaml.
     """
+    _limit_action(session, "bench")
     from backend import bench
 
     dataset = "default"
@@ -1027,6 +1047,7 @@ def draft_email(req: EmailDraftRequest, session: dict = Depends(auth.require_wri
 def check_call(req: CheckRequest, session: dict = Depends(auth.require_write_user)) -> dict:
     """Preview the gate's verdict for one call, after any earlier steps of the same plan (`prior`).
     Nothing runs and nothing is logged; Send decides for real."""
+    _limit_action(session, "check")
     policy = workspace_policy(session["workspace_id"])
     if req.prior:
         return _preview_with_prior(req.prior, req.call, policy).model_dump()
