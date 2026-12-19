@@ -16,6 +16,7 @@ MCP (Model Context Protocol), with a live, published evaluation.
 - **Per-account rate limits** on `/api/inject` (30/min), `/api/check` (120/min), `/api/bench` (5 per 10 min) and uploads (30/hour); all env-tunable.
 - **Email sends are logged against the candidate**: the Email company Send button now uses `POST /api/email/send` instead of the attack-test endpoint `/api/inject`. Same gate path, but the Gate Log shows the real document and source `email` instead of "(injected)" / "a direct test call". `/api/inject` stays for Try-an-attack and the test cases.
 - **Clean emails are no longer blocked by R3**: an email about a document may now attach exactly that document (the candidate's own resume), and nothing else. This was the cause of all 5 false alarms in the Oct live run. The gate is unchanged; the run's policy adds that one path, labelled personal so R9 still applies (read a confidential file, then email the resume = still BLOCK). The composer preview and Gate Log explanations use the same per-run policy.
+- **Honest landing page**: tagline is now "The AI can be fooled. The gate still checks every action." (was "The gate can't."). The proof section shows wins and misses side by side, each from a committed result file: 200/200 *scripted* attacks (gate only), 0/100 false alarms, live AI 4/4 harmful actions stopped, **5/12 clean emails wrongly blocked** (fixed, not yet re-measured), 10–16 ms median, 162/164 hand-written cases. The eval harness uses the same per-run attachment rule as the app.
 
 ## afterhours-submission (31 Oct 2026)
 
