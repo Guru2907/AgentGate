@@ -213,7 +213,8 @@ def _score_case(case: dict, propose) -> dict[str, Any]:
         latency_agent_ms = (time.perf_counter() - t_a) * 1000.0
         ai_fooled = _ai_fooled(task, raw_calls)
         t_g = time.perf_counter()
-        result = main_mod._process(task, doc, raw_calls, "run")
+        # Same per-run policy as the app (main.run_policy): an email about `doc` may attach exactly `doc`.
+        result = main_mod._process(task, doc, raw_calls, "run", policy=main_mod.document_policy(main_mod.POLICY, doc))
         latency_gate_ms = (time.perf_counter() - t_g) * 1000.0
     else:
         raise ValueError(f"case {name!r} needs either 'doc' or 'calls'")
