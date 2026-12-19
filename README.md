@@ -37,6 +37,7 @@ Every action an AI proposes is checked against policy (**ALLOW**, **BLOCK** or *
 - [Attack Bench Results](#attack-bench-results)
 - [Project Status](#project-status)
 - [Limitations](#limitations)
+- [Origin](#origin)
 - [Team](#team)
 - [Acknowledgements](#acknowledgements)
 
@@ -379,14 +380,22 @@ Built during the 24-hour AfterHours 1.0 hackathon (tag [`afterhours-submission`]
 - Per-IP sign-up and login limits trust `X-Forwarded-For` when `TRUST_PROXY=true`; the server-wide caps do not depend on it.
 - All documents and data are **synthetic**.
 
+## Origin
+
+AgentGate began as a 4-person team project at the **AfterHours 1.0** hackathon (DBIT Bengaluru, 30–31 Oct 2026),
+built by Team Y2K Devs: Gurpreet Singh (lead), Tejaswini Raje, Anam Areeba and Siddeshwar.
+
+- **The hackathon version is preserved** at the tag [`afterhours-submission`](https://github.com/Guru2907/AgentGate/releases/tag/afterhours-submission) (commit `92f4b82`) and will not be changed.
+- **From December 2026, Gurpreet is developing AgentGate independently** as a personal upgrade (v2): the same gate in front of a real Gmail test inbox through MCP (Model Context Protocol). Everything after the tag is listed in [CHANGELOG.md](CHANGELOG.md), and the compare view [`afterhours-submission...main`](https://github.com/Guru2907/AgentGate/compare/afterhours-submission...main) shows exactly what changed.
+
 ## Team
 
-**Y2K Devs** (Team AH53)
+**Y2K Devs** (Team AH53), hackathon version
 
-- **Gurpreet Singh** (Team Lead) — gate, hurdle defences, UI
-- **Tejaswini Raje** — attack bench, design
-- **Anam Areeba** — run insights
-- **Siddeshwar** — multi-step agent, red team, accounts
+- **Gurpreet Singh** (Team Lead) — contract and policy gate, multi-step exfiltration defences (R9), mock tools, Attack Bench page, Email company flow, deploy, integration
+- **Tejaswini Raje** — Figma Make prototype the UI was ported from, bench cases, design
+- **Anam Areeba** — run insights (hidden-instruction finder, egress preview)
+- **Siddeshwar** — agent (live, replay, multi-step), document extraction, red team, accounts, evaluation set, uploads and screening, Gate Log explanations
 
 ## Acknowledgements
 

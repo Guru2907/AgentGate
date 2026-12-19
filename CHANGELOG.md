@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0 — personal upgrade (in progress, from Dec 2026)
+
+From December 2026 Gurpreet Singh is developing AgentGate independently, building on the hackathon version
+(tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
+MCP (Model Context Protocol), with a live, published evaluation.
+
+### Unreleased (v1.1, honest baseline)
+
+- README: "Origin" section and accurate team credits.
+
 ## afterhours-submission (31 Oct 2026)
 
 Tag `afterhours-submission` → commit `92f4b82` (31 Oct 2026, 09:18 IST), the 24-hour build submitted at
