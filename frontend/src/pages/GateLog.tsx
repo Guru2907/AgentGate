@@ -27,7 +27,7 @@ import { FieldList } from '@/components/FieldList'
 import { PageHeader } from '@/components/PageHeader'
 import { SourceBadge } from '@/components/SourceBadge'
 import { VerdictBadge } from '@/components/VerdictBadge'
-import { docName, formatTime, ruleShortId, shortHash, taskLabel } from '@/lib/format'
+import { docName, formatDateTime, formatTime, ruleShortId, shortHash, taskLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/state/store'
 
@@ -444,7 +444,7 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
         <DialogTitle className="flex items-center gap-3">
           <VerdictBadge verdict={entry.verdict} size="lg" />
         </DialogTitle>
-        <DialogDescription className="font-mono text-xs">{entry.ts.replace('T', ' ')}</DialogDescription>
+        <DialogDescription className="font-mono text-xs">{formatDateTime(entry.ts)}</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-7 px-6 py-5">
         {loading && <p className="text-muted-foreground text-sm">Loading the decision explanation…</p>}

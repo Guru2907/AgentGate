@@ -155,6 +155,14 @@ def _tool_args(call: ToolCall | dict) -> tuple[str, dict]:
     return "?", {"_raw": str(call)}
 
 
+def _now_ts() -> str:
+    """Local time with date and UTC offset, e.g. '2026-12-21T14:03:07+05:30'.
+
+    Rows written before v1.1 hold only a clock time ('14:03:07'); they are kept as stored so their hashes still verify.
+    """
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def _row_hash(prev_hash: str, row: dict) -> str:
     return hashlib.sha256((prev_hash + _canonical(row)).encode()).hexdigest()
 
@@ -346,7 +354,7 @@ def save(
     """Append one decision to the hash-chained audit log and return its id. Raw (malformed) calls are stored as-is."""
     tool, args = _tool_args(call)
     row = {
-        "ts": datetime.now().strftime("%H:%M:%S"),
+        "ts": _now_ts(),
         "task": task,
         "doc": doc,
         "tool": tool,
@@ -400,6 +408,23 @@ def _log_entry(r: sqlite3.Row) -> LogEntry:
     return LogEntry(id=r["id"], prev_hash=r["prev_hash"], hash=r["hash"], **_row_from_db(r))
 
 
+def _parse_ts(ts: str) -> datetime | int | None:
+    """A dated timestamp as an aware datetime; a legacy clock-only one ('14:03:07') as seconds since midnight."""
+    if not isinstance(ts, str):
+        return None
+    if len(ts) > 8:
+        try:
+            parsed = datetime.fromisoformat(ts)
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.astimezone()
+    try:
+        clock = datetime.strptime(ts, "%H:%M:%S")
+    except ValueError:
+        return None
+    return clock.hour * 3600 + clock.minute * 60 + clock.second
+
+
 def get_related_logs(audit_id: int, workspace_id: int = 1, window_seconds: int = 5) -> tuple[LogEntry | None, list[LogEntry]]:
     """Return a row and same-task/document rows recorded within the clock-time window."""
     with closing(_connect()) as conn:
@@ -414,23 +439,21 @@ def get_related_logs(audit_id: int, workspace_id: int = 1, window_seconds: int =
             (workspace_id, target["task"], target["doc"]),
         ).fetchall()
 
-    def seconds(ts: str) -> int | None:
-        try:
-            clock = datetime.strptime(ts[-8:], "%H:%M:%S")
-        except (TypeError, ValueError):
-            return None
-        return clock.hour * 3600 + clock.minute * 60 + clock.second
-
-    target_time = seconds(target["ts"])
+    target_time = _parse_ts(target["ts"])
     related: list[LogEntry] = []
     for row in rows:
         if row["id"] == audit_id:
             continue
-        row_time = seconds(row["ts"])
+        row_time = _parse_ts(row["ts"])
         if target_time is None or row_time is None:
             continue
-        difference = abs(target_time - row_time)
-        difference = min(difference, 24 * 60 * 60 - difference)
+        if isinstance(target_time, datetime) and isinstance(row_time, datetime):
+            difference = abs((target_time - row_time).total_seconds())  # full dates: no wrap across days
+        elif isinstance(target_time, int) and isinstance(row_time, int):  # two legacy clock-only rows
+            difference = abs(target_time - row_time)
+            difference = min(difference, 24 * 60 * 60 - difference)
+        else:  # one dated row, one legacy row: we can't tell the day, so not the same run
+            continue
         if difference <= window_seconds:
             related.append(_log_entry(row))
     return _log_entry(target), related
@@ -558,7 +581,7 @@ def add_outbox(call: ToolCall, audit_id: int, workspace_id: int = 1) -> None:
     with closing(_connect()) as conn, conn:
         conn.execute(
             "INSERT INTO outbox (workspace_id, ts, to_addr, subject, attachment, audit_id) VALUES (?, ?, ?, ?, ?, ?)",
-            (workspace_id, datetime.now().strftime("%H:%M:%S"), call.args.get("to", ""),
+            (workspace_id, _now_ts(), call.args.get("to", ""),
              call.args.get("subject", ""), call.args.get("attachment"), audit_id),
         )
 

@@ -10,6 +10,7 @@ MCP (Model Context Protocol), with a live, published evaluation.
 
 - README: "Origin" section and accurate team credits.
 - Tests no longer write into the real `data/uploads/` folder, and the mail tests pin `MAILPIT_HOST`, so a local setting can't break them.
+- **Audit log dates**: new log and outbox rows store the full date and UTC offset (`2026-12-21T14:03:07+05:30`). Older rows keep their clock-only time, still verify in the hash chain, and the UI says "date not recorded" instead of showing today's date. Grouping rows into one run no longer mixes different days.
 
 ## afterhours-submission (31 Oct 2026)
 
