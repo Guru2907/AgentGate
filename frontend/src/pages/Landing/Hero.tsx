@@ -68,7 +68,7 @@ export function Hero({
           </span>
           <span className="ag-hero-line" style={{ '--ag-i': 1 } as CSSProperties}>
             <span className="title-fade">The gate </span>
-            <span className="ag-hero-accent">can't.</span>
+            <span className="ag-hero-accent">still checks every action.</span>
           </span>
         </h1>
         <p

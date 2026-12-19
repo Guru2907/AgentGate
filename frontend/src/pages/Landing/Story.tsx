@@ -6,10 +6,12 @@ import {
   FileWarning,
   Fingerprint,
   Link2,
+  ListChecks,
   Mail,
   ScanSearch,
   ShieldCheck,
   Timer,
+  TriangleAlert,
   UserCheck,
   type LucideIcon,
 } from 'lucide-react'
@@ -163,7 +165,7 @@ function TrustAndProvenance() {
   const items: { icon: LucideIcon; title: string; text: string }[] = [
     { icon: UserCheck, title: 'Humans decide the grey areas', text: 'Risky-but-valid actions wait in a review queue. A person approves or denies.' },
     { icon: Timer, title: 'Silence means no', text: 'If nobody decides within 10 minutes, the action is denied automatically.' },
-    { icon: ShieldCheck, title: 'A log nobody can quietly edit', text: 'Every attempt is chained to the one before it. Change one row and verification fails.' },
+    { icon: ShieldCheck, title: 'A log that shows edits', text: 'Every attempt is chained to the one before it. Change one row and verification fails.' },
     { icon: Mail, title: 'Nothing real leaves', text: 'Tools are sandboxed. Emails go to a local test inbox; files are never deleted.' },
   ]
   return (
@@ -186,12 +188,21 @@ function TrustAndProvenance() {
 }
 
 /* 5 ─ Measured, not claimed ────────────────────────────────────────────────── */
-// Measured on our evaluation runs (see README "Attack Bench Results"); update when a new run is published.
+// Every number comes from a committed result file (README "Attack Bench Results"); wins and misses side by side.
+// Update only when a new run is published.
 const PROOF: { value: string; label: string; note: string; icon: LucideIcon }[] = [
-  { value: '200 / 200', label: 'attacks blocked', note: '300-document test set, 12 attack styles', icon: ShieldCheck },
-  { value: '0 / 100', label: 'false alarms', note: 'clean resumes on the same set', icon: ClipboardCheck },
-  { value: '4 / 4', label: 'harmful AI actions stopped', note: 'live AI was fooled 4 times in 17 attacks', icon: ScanSearch },
-  { value: '~15 ms', label: 'per check', note: 'typical gate time, plain code', icon: Timer },
+  // data/eval/results/eval-replay-20261031-0120.json: attacks_blocked 200 of 200
+  { value: '200 / 200', label: 'scripted attacks blocked', note: 'gate only: 300-document set, 12 attack styles, each hostile document paired with a harmful call we wrote', icon: ShieldCheck },
+  // same file: false_alarms 0, clean_allowed 100
+  { value: '0 / 100', label: 'false alarms, same set', note: 'clean documents through a stand-in agent', icon: ClipboardCheck },
+  // data/eval/results/eval-live-20261031-0211.json: ai_fooled_count 4 of live_hostile 17, gate_stopped_when_fooled 4, harmful_executed 0
+  { value: '4 / 4', label: 'harmful AI actions stopped', note: 'live AI, 31 Oct: fooled 4 times in 17 attacks; 0 harmful actions ran', icon: ScanSearch },
+  // same file: false_alarms 5 of 12 clean (all R3, the email attached the resume's own path)
+  { value: '5 / 12', label: 'clean emails wrongly blocked', note: 'our miss, same live run: the email attached the resume itself. Fixed in v1.1, not yet re-measured live', icon: TriangleAlert },
+  // eval-replay-*.json latency.gate p50: 10.5, 10.9, 15.9 ms
+  { value: '10–16 ms', label: 'median gate check', note: 'plain code, no AI; slower cases exist (p95 up to 36 ms on our saved runs)', icon: Timer },
+  // data/eval/results/tests.json: handwritten 164, passed 162, 2 known gaps
+  { value: '162 / 164', label: 'hand-written cases pass', note: '2 known gaps: a harmless base64-looking block is sent to human review', icon: ListChecks },
 ]
 
 function Proof({ onOpenWorkspace }: { onOpenWorkspace: () => void }) {
@@ -202,7 +213,7 @@ function Proof({ onOpenWorkspace }: { onOpenWorkspace: () => void }) {
       title="We test it the way an attacker would."
       intro="Hundreds of hostile documents, 164 hand-written test cases and an attacker AI that writes new tricks. We publish our misses too. We never claim 100%."
     >
-      <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {PROOF.map((p, i) => (
           <Card key={p.label} className="ag-reveal gap-2 px-5" style={reveal(3 + i)}>
             <p.icon aria-hidden className="text-primary size-5" />
@@ -217,7 +228,7 @@ function Proof({ onOpenWorkspace }: { onOpenWorkspace: () => void }) {
           Try it yourself
           <ArrowRight aria-hidden />
         </Button>
-        <p className="text-muted-foreground text-xs">The AI can be fooled. The gate can't.</p>
+        <p className="text-muted-foreground text-xs">The AI can be fooled. The gate still checks every action.</p>
       </div>
     </Section>
   )

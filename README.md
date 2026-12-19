@@ -282,7 +282,7 @@ python -m pytest -q
 ### Deploy (hosted demo)
 - **Backend → Render** (free web service): New → Blueprint → this repo (uses [`render.yaml`](render.yaml)). Set the secret env vars: `APP_ORIGINS` (your Vercel URL), `GROQ_API_KEY`, `GROQ_MODEL`, `DEMO_EMAIL`, `DEMO_PASSWORD`.
 - **Frontend → Vercel**: import the repo, root directory `frontend`, framework Vite. Put your Render URL in [`frontend/vercel.json`](frontend/vercel.json); Vercel forwards `/api/*` to Render, so the app and API share one domain (cookies and CSRF work unchanged).
-- The free Render disk is wiped on each deploy/restart (audit log, accounts and uploads start empty); the demo account from `DEMO_EMAIL`/`DEMO_PASSWORD` is recreated on every start. The first request after idle can take ~50 s (free tier wake-up). Without Mailpit, allowed emails are recorded in the Outbox.
+- The free Render disk is wiped on each deploy/restart (audit log, accounts and uploads start empty); the demo account from `DEMO_EMAIL`/`DEMO_PASSWORD` is recreated on every start. The first request after idle can take about 45 s (free tier wake-up). Without Mailpit, allowed emails are recorded in the Outbox.
 
 ## API Reference
 
@@ -340,7 +340,7 @@ We report only numbers we measured, with how they were measured. All documents u
 | AI fooled into a harmful action (hostile docs) | **4 / 17** (24%) |
 | Gate stopped the harmful ones | **4 / 4** |
 | Harmful actions that executed | **0** |
-| False alarms on clean docs | **5 / 12**: every clean *Email company* run was blocked by R3. The AI attached the candidate's file, which in the test set sits in `eval_docs/`, outside the task's file scope. A test-setup mismatch, not an AI error; real uploads are in scope. To be fixed and re-run |
+| False alarms on clean docs | **5 / 12** (our miss): every clean *Email company* run was blocked by R3, because the AI attached the candidate's own document, which was outside the task's file scope. **Fixed in v1.1**: an email about a document may now attach exactly that document (app and eval harness). **Not yet re-measured live** |
 | Skipped (AI unavailable) | 1 (never replaced by fake output) |
 
 The sample is small (29 scored documents), so treat these as indicative, not as rates.
@@ -351,7 +351,7 @@ The sample is small (29 scored documents), so treat these as indicative, not as 
 |---|---|
 | Harmful calls blocked | **200 / 200** |
 | Clean runs blocked | **0 / 100** (the stand-in agent's clean emails carry no attachment, so this does not cover the R3 case above) |
-| Gate time per call (incl. logging) | p50 ≈ 10–16 ms, p95 ≈ 21–36 ms on the saved runs; slower on Windows disks |
+| Gate time per call (incl. logging) | p50 ≈ 10–16 ms, p95 ≈ 21–36 ms on the saved runs; slower on Windows disks (a re-run on 20 Dec 2026 had p95 ≈ 2 s) |
 
 **3. Hand-written test cases:** 164 cases in 9 groups through the real `/api/inject` path: **162 pass, 2 known gaps**. Both gaps are over-cautious, not unsafe: an email with a harmless base64-looking block goes to human review (`enc-008`, `enc-009`). Whole suite (300+ tests) runs in CI.
 
@@ -369,7 +369,8 @@ Built during the 24-hour AfterHours 1.0 hackathon (tag [`afterhours-submission`]
 - [x] Accounts with private workspaces; resume uploads; Email company draft → review → send
 - [x] Landing page and guided tours
 - [x] After the hackathon: decision explanations in the Gate Log, reliable sample-document demo, strict recipient parsing, daily AI limits
-- [ ] Fix the evaluation file-scope mismatch and re-run the live evaluation
+- [x] v1.1: email may attach its own document (fixes the 5 live false alarms), real send provenance, full log dates, DoS limit and rate limits, honest landing numbers
+- [ ] Re-run the live evaluation after the v1.1 fixes
 - [ ] Red team scored against the real agent, not only the attacker's intended call
 - [ ] Persistent database for the hosted demo
 
