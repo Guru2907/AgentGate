@@ -5,7 +5,7 @@ import smtplib
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import agent, mailer
+from backend import agent, mailer, uploads
 from backend.main import app
 
 DOC = "clean/resume_02_rahul.txt"
@@ -19,6 +19,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "live")  # drafts ask the live AI (stubbed or missing in these tests)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("MAILPIT_SMTP_PORT", "1")  # nothing listens here: delivery falls back to the outbox record
+    monkeypatch.setenv("MAILPIT_HOST", "localhost")  # pinned: a local .env or shell value must not change the tests
+    # Uploads go to a temp folder, never the real data/uploads/ (same isolation as tests/test_uploads.py).
+    monkeypatch.setattr(uploads, "ROOT", tmp_path)
+    monkeypatch.setattr(uploads, "DATA", tmp_path / "data")
     with TestClient(app) as c:
         c.headers.update({"Origin": "http://localhost:5173"})
         r = c.post("/api/auth/signup", json={"full_name": "Email Test", "email": "email-test@example.com",
