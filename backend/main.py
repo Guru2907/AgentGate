@@ -797,7 +797,14 @@ def decide_review(
 
     output, executed = NOT_EXECUTED, False
     if decision.verdict == "ALLOW":
-        output, executed = tools.execute(call), True
+        # Same as _process_one: the tool runs for THIS workspace, so an uploaded attachment resolves to its file.
+        token = tools.CURRENT_WORKSPACE.set(workspace_id)
+        try:
+            output, executed = tools.execute(call), True
+        except Exception as exc:
+            output = f"Tool error: {exc}"
+        finally:
+            tools.CURRENT_WORKSPACE.reset(token)
     audit_id = db.save(item["task"], item["doc"], call, decision, executed, "review", workspace_id)
     if executed and call.tool == "send_email":
         db.add_outbox(call, audit_id, workspace_id)

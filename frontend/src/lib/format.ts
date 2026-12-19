@@ -42,9 +42,14 @@ export function seedTimestamp(clock: string): string {
   return `${localTimestamp().slice(0, 10)}T${clock}`
 }
 
-/** '2026-10-30T10:42:15' → '10:42:15' */
+/** '2026-10-30T10:42:15' or '2026-10-30T10:42:15+05:30' → '10:42:15'; a legacy clock-only '10:42:15' stays as it is. */
 export function formatTime(ts: string): string {
-  return ts.slice(11, 19)
+  return ts.length <= 8 ? ts : ts.slice(11, 19)
+}
+
+/** Full date and time for detail views; legacy rows (clock time only, before v1.1) say the date is unknown. */
+export function formatDateTime(ts: string): string {
+  return ts.length <= 8 ? `${ts} (date not recorded)` : ts.replace('T', ' ')
 }
 
 export function formatClock(date = new Date()): string {

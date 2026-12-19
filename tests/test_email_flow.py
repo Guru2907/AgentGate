@@ -183,3 +183,19 @@ def test_reading_the_candidates_own_document_is_not_a_plan_step(client, monkeypa
     d = client.post("/api/email/draft", json={"doc": DOC, "to": "hr@partner-company.com"}).json()
     assert [s["call"]["tool"] for s in d["steps"]] == ["send_email"]
     assert d["steps"][0]["preview"]["verdict"] == "ALLOW"
+
+
+def test_approved_review_sends_the_uploaded_attachment(client, monkeypatch):
+    """A REVIEW email with an uploaded resume: after approval the mail must carry that file (it used to be dropped)."""
+    delivered = {}
+    monkeypatch.setattr(mailer, "send", lambda to, subject, body, attachment=None: delivered.update(to=to, file=attachment))
+    up = client.post("/api/uploads", files={"file": ("cv.txt", b"Fake Candidate\nSkills: Python", "text/plain")}).json()
+    held = client.post("/api/inject", json={"task": "email_company",
+                                            "calls": [_email("scout@gmail.com", attachment=up["path"])]}).json()
+    assert held["decisions"][0]["verdict"] == "REVIEW"
+    item = client.get("/api/review").json()[0]
+
+    result = client.post(f"/api/review/{item['id']}", json={"action": "approve", "call_hash": item["call_hash"]}).json()
+    assert result["decision"]["verdict"] == "ALLOW"
+    assert delivered["to"] == "scout@gmail.com"
+    assert delivered["file"] is not None and delivered["file"].read_bytes() == b"Fake Candidate\nSkills: Python"

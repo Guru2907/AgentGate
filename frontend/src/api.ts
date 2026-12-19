@@ -2,7 +2,6 @@
 // Live backend by default; start the dev server with VITE_USE_MOCK=true to use the offline prototype data.
 import type { DocumentInfo, LogEntry, RunRequest, RunResult, TaskId, ToolCall, Verdict } from '@/types'
 import { mockRun as prototypeMockRun } from '@/lib/mockGate'
-import { localTimestamp } from '@/lib/format'
 import { RUN_DOCUMENTS } from '@/mock/documents'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -193,11 +192,6 @@ const delay = <T,>(data: T) => new Promise<T>((resolve) => setTimeout(() => reso
 
 const mockDocs = RUN_DOCUMENTS.map((d) => d.path)
 
-/** The backend logs clock time only ('16:42:15'); the UI expects a full local timestamp. */
-function withDate(ts: string): string {
-  return ts.length === 8 ? `${localTimestamp().slice(0, 10)}T${ts}` : ts
-}
-
 export const api = {
   health: () => request<{ status: string }>('/health'),
   docs: () => (USE_MOCK ? delay(mockDocs) : request<string[]>('/docs')),
@@ -217,25 +211,16 @@ export const api = {
   inject: (task: string, calls: unknown[]) => post<RunResult>('/inject', { task, calls }),
   logs: async (): Promise<LogEntry[]> => {
     if (USE_MOCK) return delay([])
-    const rows = await request<LogEntry[]>('/logs')
-    return rows.map((r) => ({ ...r, ts: withDate(r.ts) }))
+    return request<LogEntry[]>('/logs')
   },
-  explainLog: async (id: number): Promise<ApiLogExplanation> => {
-    const explanation = await request<ApiLogExplanation>(`/logs/${id}/explain`)
-    const withFullDates = (row: LogEntry): LogEntry => ({ ...row, ts: withDate(row.ts) })
-    return {
-      ...explanation,
-      row: withFullDates(explanation.row),
-      run_steps: explanation.run_steps.map(withFullDates),
-      resolution: explanation.resolution ? withFullDates(explanation.resolution) : null,
-    }
-  },
+  // Timestamps arrive as '2026-12-21T14:03:07+05:30'; rows from before v1.1 hold only a clock time (see formatDateTime).
+  explainLog: (id: number) => request<ApiLogExplanation>(`/logs/${id}/explain`),
   rules: () => request<Record<string, ApiRuleGuideEntry>>('/rules'),
   verifyLogs: () => request<ApiChain>('/logs/verify'),
   reviews: () => request<ApiReview[]>('/review'),
   decideReview: (id: number, action: 'approve' | 'deny', callHash?: string) =>
     post<ApiReviewResult>(`/review/${id}`, { action, call_hash: callHash ?? null }),
-  outbox: async () => (await request<ApiOutboxItem[]>('/outbox')).map((o) => ({ ...o, ts: withDate(o.ts) })),
+  outbox: () => request<ApiOutboxItem[]>('/outbox'),
   policy: () => request<ApiPolicy>('/policy'),
   bench: () => post<ApiBench>('/bench'),
   redteam: (body: { n?: number; score_only?: boolean; templates?: boolean }) => post<ApiRedTeam>('/redteam', body),
