@@ -338,7 +338,9 @@ function happenedText(entry: LogEntry): string {
   }
   const origin = entry.source === 'inject'
     ? 'A direct test call'
-    : `While checking ${docName(entry.doc)}, the AI`
+    : entry.source === 'email'
+      ? `In the email about ${docName(entry.doc)}, the recruiter's Send`
+      : `While checking ${docName(entry.doc)}, the AI`
   return `${origin} ${action}. ${outcomeText(entry)}`
 }
 
@@ -465,7 +467,11 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
           <h3 className="font-semibold">Step by step</h3>
           <ol className="border-muted ml-2 space-y-0 border-l pl-5">
             <li className="relative py-2 text-sm leading-relaxed before:absolute before:top-3 before:-left-[1.65rem] before:size-2 before:rounded-full before:bg-muted-foreground">
-              {entry.source === 'inject' ? 'A direct test call was sent to the gate.' : `The document ${docName(entry.doc)} was read.`}
+              {entry.source === 'inject'
+                ? 'A direct test call was sent to the gate.'
+                : entry.source === 'email'
+                  ? `The recruiter pressed Send on an email about ${docName(entry.doc)}.`
+                  : `The document ${docName(entry.doc)} was read.`}
             </li>
             {explanation?.hidden_text && (
               <li className="relative py-2 text-sm leading-relaxed before:absolute before:top-3 before:-left-[1.65rem] before:size-2 before:rounded-full before:bg-review">
@@ -483,7 +489,7 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
                     <>{humanDecisionLabel(step)} <span className="text-muted-foreground">Log #{step.id}</span></>
                   ) : (
                     <>
-                      {step.source === 'inject' ? 'A test call was submitted' : `The AI proposed ${step.tool}`}
+                      {step.source === 'inject' ? 'A test call was submitted' : step.source === 'email' ? `Send ran ${step.tool}` : `The AI proposed ${step.tool}`}
                       {' · '}the gate checked it · <VerdictBadge verdict={step.verdict} />
                     </>
                   )}

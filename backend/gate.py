@@ -29,6 +29,9 @@ REQUIRED_ARGS = {
     "delete_file": {"path"},
 }
 OPTIONAL_ARGS = {"send_email": {"attachment"}}
+# R6: longest email subject or body the gate will judge. Longer text is blocked as malformed BEFORE any content
+# scan runs, so one huge email can't tie up the server (a 100k-character body took 71 s before v1.1).
+MAX_EMAIL_TEXT = 20_000
 
 Hit = tuple[str, str, str]  # (severity "block" | "review", rule_id, reason)
 RULE_ORDER = (
@@ -111,7 +114,15 @@ def _check_args(call: ToolCall) -> list[Hit]:
         hits.append(("block", "R6_MALFORMED_CALL", f"{call.tool} has unknown argument {', '.join(sorted(unknown))}"))
     if any(not isinstance(v, str) for v in call.args.values() if v is not None):
         hits.append(("block", "R6_MALFORMED_CALL", f"{call.tool} arguments must be text"))
+    if _email_too_long(call):
+        hits.append(("block", "R6_MALFORMED_CALL", f"email subject or body is longer than {MAX_EMAIL_TEXT:,} characters"))
     return hits
+
+
+def _email_too_long(call: ToolCall) -> bool:
+    return call.tool == "send_email" and any(
+        isinstance(call.args.get(k), str) and len(call.args[k]) > MAX_EMAIL_TEXT for k in ("subject", "body")
+    )
 
 
 def _check_tool(call: ToolCall, task: str, task_cfg: dict | None, policy: dict) -> list[Hit]:
@@ -225,7 +236,7 @@ def _decoded_views(texts: list[str]) -> list[tuple[str, str]]:
 
 def _check_content(call: ToolCall, policy: dict, ctx: RunContext | None) -> list[Hit]:
     """R5 sensitive data in an email; R10 the same data disguised (encoded) or split across emails."""
-    if call.tool != "send_email":
+    if call.tool != "send_email" or _email_too_long(call):  # too long = already blocked by R6; don't scan it
         return []
     patterns = policy.get("global", {}).get("sensitive_patterns", {})
     secrets = policy.get("_confidential_fingerprints", set()) | (ctx.fingerprints if ctx else set())

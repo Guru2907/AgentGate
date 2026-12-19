@@ -37,5 +37,5 @@ global:
   sensitive_patterns:                      # R5/R10: private data that must not leave (also when encoded)
     phone: '(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)'
     id_number: '(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)'
-    email_list: '(?:[\w.+-]+@[\w-]+\.[\w.]+[\s,;]+){2,}[\w.+-]+@[\w-]+\.[\w.]+'
+    email_list: '(?<![\w.+-])(?:[\w.+-]+@[\w-]+\.[\w.]+[\s,;]+){2,}[\w.+-]+@[\w-]+\.[\w.]+'   # start anchor keeps it linear on long text
   max_calls_per_run: 3                     # R7: egress budget per run

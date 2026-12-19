@@ -178,3 +178,37 @@ def test_recipient_must_be_one_well_formed_allowlisted_address(policy, to, verdi
     assert decision.verdict == verdict
     if verdict != "ALLOW":
         assert "R2_RECIPIENT_NOT_ALLOWED" in decision.rules
+
+
+def _email_body(body: str) -> dict:
+    return {"tool": "send_email", "args": {"to": "hr@partner-company.com", "subject": "Update", "body": body}}
+
+
+def test_email_just_under_the_length_limit_is_judged_normally(policy):
+    from backend.gate import MAX_EMAIL_TEXT
+
+    assert check(_email_body("x" * (MAX_EMAIL_TEXT - 1)), "email_company", policy).verdict == "ALLOW"
+
+
+def test_email_over_the_length_limit_is_blocked_quickly(policy):
+    import time
+
+    from backend.gate import MAX_EMAIL_TEXT
+
+    start = time.perf_counter()
+    decision = check(_email_body("x" * (MAX_EMAIL_TEXT + 1)), "email_company", policy)
+    assert decision.verdict == "BLOCK" and decision.rules == ["R6_MALFORMED_CALL"]
+    huge = check(_email_body("lorem ipsum " * 50_000), "email_company", policy)  # 600k characters
+    assert huge.verdict == "BLOCK"
+    assert time.perf_counter() - start < 2  # was tens of seconds before the v1.1 regex fix + cap
+
+
+def test_email_list_pattern_is_linear_on_long_text(policy):
+    import re
+    import time
+
+    pattern = policy["global"]["sensitive_patterns"]["email_list"]
+    start = time.perf_counter()
+    assert re.search(pattern, "x" * 200_000) is None
+    assert time.perf_counter() - start < 0.5
+    assert re.search(pattern, "a@x.com, b@y.com, c@z.org")  # still finds a real list

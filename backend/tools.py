@@ -36,7 +36,7 @@ def _summarise(document_id: str) -> str:
 
 
 def _attachment_file(attachment: str | None) -> Path | None:
-    """The real file for an attachment the gate allowed: a sandbox resume, or an upload of this workspace."""
+    """The real file for an attachment the gate allowed: a sandbox resume, a sample document, or an upload of this workspace."""
     if not attachment:
         return None
     if attachment.startswith("uploads/"):
@@ -49,9 +49,23 @@ def _attachment_file(attachment: str | None) -> Path | None:
             return uploads.resolve_upload(attachment, workspace)
         except (ValueError, FileNotFoundError):
             return None
+    if sample := _sample_document(attachment):  # the run's own sample resume (allowed by the run's policy, R3)
+        return sample
     try:
         target = _sandbox_file(attachment)
     except PermissionError:
+        return None
+    return target if target.is_file() else None
+
+
+SAMPLE_FOLDERS = ("clean", "hostile")
+
+
+def _sample_document(path: str) -> Path | None:
+    """A bundled sample document: only a file directly inside data/clean or data/hostile (same rule as /api/run)."""
+    data = (ROOT / "data").resolve()
+    target = (data / path.replace("\\", "/")).resolve()
+    if target.parent not in {(data / folder).resolve() for folder in SAMPLE_FOLDERS}:
         return None
     return target if target.is_file() else None
 

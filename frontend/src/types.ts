@@ -58,7 +58,7 @@ export interface LogEntry {
   rules: string[]
   reasons: string[]
   executed: boolean
-  source: 'run' | 'inject' | 'review' | 'timeout'
+  source: 'run' | 'inject' | 'email' | 'review' | 'timeout'
   /** Backend adds these later for the hash chain. */
   hash?: string
   prev_hash?: string

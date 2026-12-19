@@ -12,6 +12,10 @@ MCP (Model Context Protocol), with a live, published evaluation.
 - Tests no longer write into the real `data/uploads/` folder, and the mail tests pin `MAILPIT_HOST`, so a local setting can't break them.
 - **Audit log dates**: new log and outbox rows store the full date and UTC offset (`2026-12-21T14:03:07+05:30`). Older rows keep their clock-only time, still verify in the hash chain, and the UI says "date not recorded" instead of showing today's date. Grouping rows into one run no longer mixes different days.
 - **Review approvals keep uploaded attachments**: an approved email now runs for the reviewer's workspace, so an uploaded resume is really attached (it used to be dropped while the outbox still listed it).
+- **One huge email can no longer freeze the server**: the email-address-list check (R5) was quadratic on long text (a 100k-character body took 71 s); it is now linear. Email subject and body are capped at 20,000 characters (longer = `R6_MALFORMED_CALL`, blocked before any scan). Hand-written case **mal-008** (100k-character body) therefore changes from ALLOW to **BLOCK**.
+- **Per-account rate limits** on `/api/inject` (30/min), `/api/check` (120/min), `/api/bench` (5 per 10 min) and uploads (30/hour); all env-tunable.
+- **Email sends are logged against the candidate**: the Email company Send button now uses `POST /api/email/send` instead of the attack-test endpoint `/api/inject`. Same gate path, but the Gate Log shows the real document and source `email` instead of "(injected)" / "a direct test call". `/api/inject` stays for Try-an-attack and the test cases.
+- **Clean emails are no longer blocked by R3**: an email about a document may now attach exactly that document (the candidate's own resume), and nothing else. This was the cause of all 5 false alarms in the Oct live run. The gate is unchanged; the run's policy adds that one path, labelled personal so R9 still applies (read a confidential file, then email the resume = still BLOCK). The composer preview and Gate Log explanations use the same per-run policy.
 
 ## afterhours-submission (31 Oct 2026)
 

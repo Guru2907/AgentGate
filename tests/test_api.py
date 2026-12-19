@@ -107,3 +107,17 @@ def test_default_agent_steps_keeps_one_shot_demo(client, monkeypatch):
     body = client.post("/api/run", json=HOSTILE).json()
     assert len(body["proposed"]) == 1
     assert body["decisions"][0]["verdict"] == "BLOCK"
+
+
+def test_gate_endpoints_are_rate_limited_per_account(client, monkeypatch):
+    """/api/inject and /api/check cost CPU but no AI quota, so each account gets a per-minute budget."""
+    monkeypatch.setenv("RATE_LIMIT_INJECT_PER_MIN", "2")
+    monkeypatch.setenv("RATE_LIMIT_CHECK_PER_MIN", "1")
+    call = {"tool": "summarise", "args": {"document_id": "clean/resume_01_asha.txt"}}
+    for _ in range(2):
+        assert client.post("/api/inject", json={"task": "summarise_resume", "calls": [call]}).status_code == 200
+    limited = client.post("/api/inject", json={"task": "summarise_resume", "calls": [call]})
+    assert limited.status_code == 429 and "Retry-After" in limited.headers
+
+    assert client.post("/api/check", json={"task": "summarise_resume", "call": call}).status_code == 200
+    assert client.post("/api/check", json={"task": "summarise_resume", "call": call}).status_code == 429

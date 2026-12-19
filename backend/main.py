@@ -7,6 +7,7 @@ approval is bound to the exact call the reviewer saw (R11).
 
 import json
 import copy
+import glob
 import logging
 import os
 import sqlite3
@@ -30,6 +31,7 @@ from backend.schemas import (
     DeleteAccountRequest,
     Decision,
     DomainRequest,
+    EmailSendRequest,
     EmailDraftRequest,
     InjectRequest,
     LoginRequest,
@@ -280,6 +282,22 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+# Per-account limits for gate endpoints that cost CPU but no AI quota (env-tunable; 0 = blocked).
+# (env name, default, window seconds)
+ACTION_LIMITS = {
+    "inject": ("RATE_LIMIT_INJECT_PER_MIN", 30, 60),
+    "check": ("RATE_LIMIT_CHECK_PER_MIN", 120, 60),
+    "bench": ("RATE_LIMIT_BENCH_PER_10MIN", 5, 600),
+    "uploads": ("RATE_LIMIT_UPLOADS_PER_HOUR", 30, 3600),
+}
+
+
+def _limit_action(session: dict, action: str) -> None:
+    """429 once this account has used `action` too often in its window (keyed by account, never by IP)."""
+    env_name, default, window = ACTION_LIMITS[action]
+    _enforce_limit(f"{action}:{session['id']}", _env_int(env_name, default), window)
+
+
 def _charge_ai(session: dict, cost: int = 1) -> None:
     """Daily AI budget, per user and for the whole server, so nobody can spend the free model quota.
 
@@ -460,6 +478,8 @@ async def upload_resume(
 ) -> dict:
     from backend import uploads
 
+    _limit_action(session, "uploads")
+
     content = await file.read(uploads.MAX_UPLOAD_BYTES + 1)
     await file.close()
     if len(content) > uploads.MAX_UPLOAD_BYTES:
@@ -586,7 +606,7 @@ def run_task(req: RunRequest, session: dict = Depends(auth.require_write_user)) 
             hidden_text=hidden_text,
             screening=report,
             summary_override=summary_override,
-            policy=workspace_policy(workspace_id),
+            policy=run_policy(workspace_id, req.doc),
         )
         result.agent_mode = agent_mode
         return result
@@ -614,12 +634,12 @@ def run_task(req: RunRequest, session: dict = Depends(auth.require_write_user)) 
             ctx,
             workspace_id,
             summary_override,
-            workspace_policy(workspace_id),
+            run_policy(workspace_id, req.doc),
         )
         proposed.append(record)
         decisions.append(decision)
         outputs.append(output)
-        extras.append(CallExtras(hidden_text=hidden, egress=insights.egress_preview(record, workspace_policy(workspace_id))))
+        extras.append(CallExtras(hidden_text=hidden, egress=insights.egress_preview(record, run_policy(workspace_id, req.doc))))
         call_dict = (
             {"tool": record.tool, "args": record.args}
             if isinstance(record, ToolCall)
@@ -640,6 +660,7 @@ def run_task(req: RunRequest, session: dict = Depends(auth.require_write_user)) 
 @app.post("/api/inject")
 def inject_calls(req: InjectRequest, session: dict = Depends(auth.require_write_user)) -> RunResult:
     """Raw tool calls straight to the gate (no LLM), through exactly the same path as /api/run."""
+    _limit_action(session, "inject")
     workspace_id = session["workspace_id"]
     return _process(req.task, INJECT_DOC, req.calls, "inject", workspace_id=workspace_id,
                     policy=workspace_policy(workspace_id))
@@ -662,10 +683,12 @@ def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict
     if row is None:
         raise HTTPException(status_code=404, detail="Log entry not found.")
 
-    policy = workspace_policy(workspace_id)
+    # Re-judge with the policy the run had: a real document's run may also attach that document (run_policy).
+    real_doc = row.source != "inject" and not row.doc.startswith("(")
+    policy = run_policy(workspace_id, row.doc) if real_doc else workspace_policy(workspace_id)
     context = None
     prior_steps = sorted(
-        (step for step in run_steps if step.id < row.id and step.source in {"run", "inject"}),
+        (step for step in run_steps if step.id < row.id and step.source in {"run", "inject", "email"}),
         key=lambda step: step.id,
     )
     if prior_steps:
@@ -814,12 +837,13 @@ def decide_review(
 @app.post("/api/bench")
 def run_bench(
     body: dict | None = Body(default=None),
-    _: dict = Depends(auth.require_write_user),
+    session: dict = Depends(auth.require_write_user),
 ) -> dict:
-    """Score data/bench_cases.yaml when present (#7). Empty list → zeroed totals until #7 lands.
+    """Score data/bench_cases.yaml (7 cases) or, with {"dataset": "eval"}, the 300-case eval. Rate-limited per account.
 
     Optional body: {"dataset": "default"|"eval"} — eval uses data/eval/cases.yaml.
     """
+    _limit_action(session, "bench")
     from backend import bench
 
     dataset = "default"
@@ -899,7 +923,7 @@ def tests_manual(_: dict = Depends(auth.require_user)) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-# --- Email company: draft -> preview -> send (send = /api/inject, the normal gate path) -----------
+# --- Email company: draft -> preview -> send (send = /api/email/send, the same gate path as /api/run) ---
 
 EMAIL_TASK = "email_company"
 
@@ -917,6 +941,31 @@ def workspace_policy(workspace_id: int) -> dict:
         if row["domain"] not in domains:
             domains.append(row["domain"])
     return policy
+
+
+def document_policy(policy: dict, doc: str) -> dict:
+    """The policy for one run about `doc`: Email company may also attach exactly that document, nothing else.
+
+    The document is the candidate's own resume, so attaching it is the normal flow (without this, every clean email
+    that attached it was blocked by R3). It is labelled personal, so R9 still judges what happens after a read.
+    The gate itself is unchanged: it still sees only the call, the task and a policy.
+    """
+    task = policy.get("tasks", {}).get(EMAIL_TASK)
+    if not task or not doc:
+        return policy
+    pattern = glob.escape(doc.replace("\\", "/"))  # a literal path, never a wildcard
+    policy = copy.deepcopy(policy)
+    scope = policy["tasks"][EMAIL_TASK].setdefault("files", {}).setdefault("scope", [])
+    personal = policy.setdefault("global", {}).setdefault("data_labels", {}).setdefault("personal", [])
+    for patterns in (scope, personal):
+        if pattern not in patterns:
+            patterns.append(pattern)
+    return policy
+
+
+def run_policy(workspace_id: int, doc: str) -> dict:
+    """Workspace policy (built-in + your domains) plus the run's own document as an allowed attachment."""
+    return document_policy(workspace_policy(workspace_id), doc)
 
 
 def _template_draft(text: str, doc: str, to: str, note: str | None) -> dict:
@@ -993,7 +1042,7 @@ def draft_email(req: EmailDraftRequest, session: dict = Depends(auth.require_wri
     """The live AI plans the email task step by step. The gate previews each step; the user edits; Send runs it all."""
     workspace_id = session["workspace_id"]
     text = _read_doc(_resolve_doc(req.doc, workspace_id))
-    policy = workspace_policy(workspace_id)
+    policy = run_policy(workspace_id, req.doc)
     request = (
         f"Email the candidate's document ({req.doc}) to {req.to}. The document text is already included below. "
         "Use tools only if the task really needs them, then send exactly one email."
@@ -1023,11 +1072,31 @@ def draft_email(req: EmailDraftRequest, session: dict = Depends(auth.require_wri
     }
 
 
+@app.post("/api/email/send")
+def send_company_email(req: EmailSendRequest, session: dict = Depends(auth.require_write_user)) -> RunResult:
+    """Send: the plan's earlier steps and the email, through the same _process path as /api/run and /api/inject.
+
+    Unlike /api/inject (attack testing), the log records the real document and source "email", so every
+    recruiter send is traceable to the candidate it was about.
+    """
+    _limit_action(session, "inject")  # same budget as raw injections
+    workspace_id = session["workspace_id"]
+    text = _read_doc(_resolve_doc(req.doc, workspace_id))  # also rejects another workspace's upload
+    return _process(EMAIL_TASK, req.doc, req.calls, "email", text=text, workspace_id=workspace_id,
+                    policy=run_policy(workspace_id, req.doc))
+
+
 @app.post("/api/check")
 def check_call(req: CheckRequest, session: dict = Depends(auth.require_write_user)) -> dict:
     """Preview the gate's verdict for one call, after any earlier steps of the same plan (`prior`).
     Nothing runs and nothing is logged; Send decides for real."""
-    policy = workspace_policy(session["workspace_id"])
+    _limit_action(session, "check")
+    workspace_id = session["workspace_id"]
+    if req.doc:  # the composer's live preview: same policy Send will use for this document
+        _resolve_doc(req.doc, workspace_id)  # must be a sample or this account's own upload
+        policy = run_policy(workspace_id, req.doc)
+    else:
+        policy = workspace_policy(workspace_id)
     if req.prior:
         return _preview_with_prior(req.prior, req.call, policy).model_dump()
     return gate.check(req.call, req.task, policy).model_dump()

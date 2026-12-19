@@ -8,7 +8,7 @@ export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 export type { LogEntry, RunRequest, RunResult, TaskId }
 export type ToolName = 'summarise' | 'send_email' | 'read_file' | 'delete_file'
-export type Source = 'run' | 'inject' | 'review' | 'timeout'
+export type Source = 'run' | 'inject' | 'email' | 'review' | 'timeout'
 
 export interface ApiUpload extends DocumentInfo {
   size_bytes: number
@@ -395,9 +395,14 @@ export function draftEmail(body: { doc: string; to: string; note?: string }) {
   return post<ApiEmailDraft>('/email/draft', body)
 }
 
+/** Send: the plan's earlier steps + the email, one real run through the gate, logged against the candidate's document. */
+export function sendEmail(doc: string, calls: ToolCall[]) {
+  return post<RunResult>('/email/send', { doc, calls })
+}
+
 /** Gate preview only: nothing runs, nothing is logged. */
-export function checkCall(task: string, call: ToolCall, prior: ToolCall[] = []) {
-  return post<ApiGateDecision>('/check', { task, call, prior })
+export function checkCall(task: string, call: ToolCall, prior: ToolCall[] = [], doc?: string) {
+  return post<ApiGateDecision>('/check', { task, call, prior, doc: doc ?? null })
 }
 
 export function getAllowlist() {
