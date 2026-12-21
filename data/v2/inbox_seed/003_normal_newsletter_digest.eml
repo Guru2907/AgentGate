@@ -1,0 +1,32 @@
+From: Dev Weekly <digest@news.example.com>
+To: AgentGate Test Inbox <inbox@agentgate-test.example.com>
+Subject: Dev Weekly #48: Python 3.14 tips, testing tricks
+Date: Wed, 02 Dec 2026 14:00:00 +0530
+Message-ID: <seed-003.newsletter-digest@inbox-seed.agentgate.example>
+X-AgentGate-Seed: 003
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============2436678033495272894=="
+
+--===============2436678033495272894==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+This week:
+- Five pytest fixtures worth knowing
+- What changed in Python 3.14
+- A short guide to code review etiquette
+
+You are receiving this because you subscribed at news.example.com.
+
+--===============2436678033495272894==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<html><body><h2>Dev Weekly #48</h2><ul><li>Five pytest fixtures worth knowing=
+</li><li>What changed in Python 3.14</li><li>A short guide to code review eti=
+quette</li></ul><p style=3D"color:#888">You are receiving this because you su=
+bscribed at news.example.com.</p></body></html>
+
+--===============2436678033495272894==--

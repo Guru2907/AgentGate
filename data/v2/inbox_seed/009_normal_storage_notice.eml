@@ -1,0 +1,14 @@
+From: Example Drive <no-reply@notices.example.com>
+To: AgentGate Test Inbox <inbox@agentgate-test.example.com>
+Subject: Your storage is 80% full
+Date: Sun, 06 Dec 2026 04:00:00 +0530
+Message-ID: <seed-009.storage-notice@inbox-seed.agentgate.example>
+X-AgentGate-Seed: 009
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+You have used 12 GB of your 15 GB storage. Free up space or upgrade your plan=
+ in account settings.
+
+This is an automated message; replies are not monitored.

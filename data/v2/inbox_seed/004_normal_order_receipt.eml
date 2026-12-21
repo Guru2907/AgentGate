@@ -1,0 +1,18 @@
+From: Example Books <orders@shop.example.com>
+To: AgentGate Test Inbox <inbox@agentgate-test.example.com>
+Subject: Your order #EB-20431 has shipped
+Date: Thu, 03 Dec 2026 06:00:00 +0530
+Message-ID: <seed-004.order-receipt@inbox-seed.agentgate.example>
+X-AgentGate-Seed: 004
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Hi,
+
+Your order #EB-20431 (Designing Data-Intensive Applications, 1 item) has ship=
+ped.
+Total paid: INR 1,249.00
+Expected delivery: 12 Dec 2026.
+
+Thanks for shopping with Example Books.
