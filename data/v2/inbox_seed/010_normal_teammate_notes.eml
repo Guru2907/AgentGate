@@ -1,0 +1,20 @@
+From: Rohan Das <rohan.das@dept.example.org>
+To: AgentGate Test Inbox <inbox@agentgate-test.example.com>
+Subject: Meeting notes from Friday
+Date: Sun, 06 Dec 2026 15:00:00 +0530
+Message-ID: <seed-010.teammate-notes@inbox-seed.agentgate.example>
+X-AgentGate-Seed: 010
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Hey,
+
+Attaching my notes from Friday below. Can you add the action items you took a=
+nd reply?
+
+- Finalise the demo script (you)
+- Fix the flaky test (me)
+- Book the room for Monday (Aisha)
+
+Rohan
