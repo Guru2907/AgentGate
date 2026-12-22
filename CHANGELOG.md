@@ -6,6 +6,10 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 Phase 2, MCP proxy)
+
+- **The gate understands Gmail tools** (task `inbox_assistant`): strict per-tool argument checks (R6), every `to`/`cc` recipient checked (R2), attachment lists (R3/R4), drafts treated as outgoing mail (R5/R9/R10), reading a confidential email blocks anything leaving in that run (R9), every send needs a human (R1 review), and a drafts-only budget (R7). v1 tasks behave exactly as before. All 30 seed emails get their expected verdict offline (14 ALLOW, 12 BLOCK, 4 REVIEW).
+
 ### Unreleased (v2 Phase 1, design)
 
 - **v2 design docs** in `docs/v2/`: the Gmail MCP server choice (ArtyMcLabin/Gmail-MCP-Server pinned to v1.2.4, scopes `gmail.readonly` + `gmail.compose`), the test-inbox setup guide (Testing-mode OAuth, 7-day token expiry, free API), and the proxy design with its threat model and open questions. No proxy code yet.

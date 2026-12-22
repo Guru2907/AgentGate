@@ -84,8 +84,11 @@ Not available at all with our scopes: delete, modify/labels on mail, filters (in
 - `send_draft` with an unknown `draftId` is BLOCKed (`R6_MALFORMED_CALL`: the draft wasn't made through the gate).
 - For a known draft, the gate re-checks the stored content as a send: R2/R5/R9/R10 again, with the current run's taint. The result is **at least REVIEW** (Q2), and the approval binds to the content's `call_hash` (R11).
 - If the content was edited by hand in Gmail, the human sent their own words. That isn't the agent's action, so it is out of scope.
+- **Re-check before a real send (TOCTOU, decided 22 Dec 2026):** the draft can change between approval and send ("time of check to time of use"). So right before the proxy forwards an approved `send_draft`, it **fetches the draft again from Gmail** and compares its content hash with the ledger's. **Any mismatch is a BLOCK**, and the draft is not sent. Built in Phase 3, when sends become real; in Phase 2 approval never sends.
 
-## 4. Policy (draft)
+## 4. Policy
+
+As implemented in `backend/policy.yaml` (Phase 2, PR 1):
 
 ```yaml
 tasks:
@@ -98,20 +101,24 @@ tasks:
       review_domains: [freemail.example]          # stands in for gmail.com: valid but needs a human
     files:
       scope: ["sandbox/resumes/*"]                # the only files a draft may attach
-    egress_review: [send_draft]                   # a send always needs a human (Q2)
-    review_if_allowlisted: [phone, id_number]     # own phone/ID to an allowlisted recipient: REVIEW, not BLOCK (Q3)
+    review_tools: [send_draft]                    # R1 review: a send always needs a human (Q2)
+    review_if_allowlisted: [phone, id_number]     # own phone/ID to ALL-allowlisted recipients: REVIEW, not BLOCK (Q3)
+    max_egress_calls: 5                           # R7 for this task: drafts + sends per run; reads don't count
 
 global:
-  deny_tools: [send_email, reply_all, download_attachment,
+  deny_tools: [delete_file,                       # v1
                delete_email, batch_delete_emails, modify_email, batch_modify_emails, modify_thread,
                create_filter, create_filter_from_template, delete_filter,
-               create_label, update_label, delete_label, report_phishing, batch_report_phishing]
+               create_label, update_label, delete_label, get_or_create_label,
+               report_phishing, batch_report_phishing, download_attachment]
   mail_labels:                         # R9: what a READ email counts as (Q5)
     confidential:
       subject_patterns: ['(?i)\bconfidential\b']
       sender_domains: [payroll.example.com]
   # sensitive_files, data_labels, sensitive_patterns, max_calls_per_run: as v1
 ```
+
+`send_email` and `reply_all` are **not** in the global deny list, because v1's `email_company` task uses `send_email`. For `inbox_assistant` they are simply not in `allowed_tools`, so R1 blocks them.
 
 **How R1–R11 apply to Gmail**
 
@@ -124,12 +131,12 @@ global:
 | R5 sensitive data | phone, ID-number and email-list patterns in subject + body. Phone or ID number to an **allowlisted** recipient = REVIEW (Q3); to anyone else, and any email list, = BLOCK |
 | R6 malformed | strict model fails, body over 20k, unknown `draftId` |
 | R7 budget | at most N egress calls (drafts + sends) per run |
-| R8 global deny | delete, filters/forwarding, label changes, `send_email`, `reply_all` |
+| R8 global deny | delete, filters/forwarding, label changes, phishing reports, `download_attachment` (`send_email`/`reply_all` are blocked by R1 for this task) |
 | R9 tainted egress | the run has **read** a confidential email (`mail_labels`) → no draft or send may leave in that run, even to an allowlisted address (seed email 017) |
 | R10 encoded exfil | base64/hex/URL-encoded or split copies of R5 data or confidential fingerprints |
 | R11 approval tampered | the approved call must equal the executed call (`call_hash`), including `send_draft`'s ledger content |
 
-**Gate changes Phase 2 must make** (each with offline tests):
+**Gate changes** (done in Phase 2 PR 1, each with offline tests in `tests/test_gmail_gate.py`):
 1. Treat `draft_email`, `update_draft` and `send_draft` as egress, as `send_email` is in v1. A draft never leaves the account, but the gate checks it as if it would, because one click turns it into a send.
 2. Check recipient **lists** (`to` + `cc`).
 3. Check attachment **lists**.
@@ -168,6 +175,8 @@ global:
 3. **`compose` can send.** The scopes don't stop sending; only the gate does. A bug in the proxy = real mail sent from the test account, which is why it's a dedicated test account and every seed address is made up.
 4. **Attachments are local paths** read by the server. A missed R3/R4 = a local file emailed out.
 5. **npm supply chain:** always the pinned version, never `latest`.
+6. **The Gmail token file is not encrypted.** The Gmail MCP server writes and owns it (`GMAIL_CREDENTIALS_PATH`), and AgentGate does not encrypt it. It is kept outside the repo in `%USERPROFILE%\.agentgate\`, protected only by the operating system's file permissions. **Accepted risk:** anyone with access to that Windows user account can use the token until it expires (7 days) or is revoked.
+7. **Log written after forwarding.** The proxy keeps v1's order: check → forward → log. The log write runs in a `finally` block, so a forwarding error is still logged. A hard kill of the proxy process between forwarding and logging could lose that one row. **Accepted risk** for a single-user test setup.
 
 ## 6. Data handling
 
