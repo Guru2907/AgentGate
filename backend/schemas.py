@@ -7,9 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-ToolName = Literal["summarise", "send_email", "read_file", "delete_file"]
+from backend.gmail_tools import GMAIL_TOOLS
+
+V1_TOOLS = ("summarise", "send_email", "read_file", "delete_file")
+ToolName = Literal[tuple(dict.fromkeys(V1_TOOLS + GMAIL_TOOLS))]  # v2: + every tool of the Gmail MCP server
 Verdict = Literal["ALLOW", "BLOCK", "REVIEW"]
-Source = Literal["run", "inject", "email", "review", "timeout"]  # email = a recruiter pressed Send
+Source = Literal["run", "inject", "email", "review", "timeout", "mcp"]  # email = a recruiter pressed Send; mcp = via the v2 proxy
 
 
 class _Strict(BaseModel):
