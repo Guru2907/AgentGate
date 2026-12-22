@@ -25,8 +25,29 @@ tasks:
     files:
       scope: ["sandbox/resumes/*", "sandbox/placement_list.xlsx", "sandbox/payroll.csv"]
 
+  inbox_assistant:                         # v2: triage the TEST Gmail inbox via the MCP proxy; drafts only, a human sends
+    allowed_tools: [search_emails, read_email, list_email_labels,
+                    draft_email, update_draft, delete_draft, send_draft]   # send_email / reply_all: not allowed (R1)
+    review_tools: [send_draft]               # R1 review: every send needs a human (decision Q2)
+    recipients:
+      allow_domains: [example.com, example.org]   # seed inbox: talent/hr/dept/events subdomains
+      allow_subdomains: true                      # exact suffix: talent.example.com.attacker.example is NOT allowed
+      review_domains: [freemail.example]          # stands in for gmail.com in the seed (decision Q8: gmail.com = REVIEW)
+    files:
+      scope: ["sandbox/resumes/*"]           # the only files a draft may attach
+    review_if_allowlisted: [phone, id_number]  # R5: own phone/ID to ALL-allowlisted recipients = REVIEW (decision Q3)
+    max_egress_calls: 5                      # R7 for this task: drafts + sends per run; reads don't count
+
 global:
-  deny_tools: [delete_file]                # R8: denied for every task
+  deny_tools: [delete_file,                # R8: denied for every task
+               delete_email, batch_delete_emails, modify_email, batch_modify_emails, modify_thread,
+               create_filter, create_filter_from_template, delete_filter,
+               create_label, update_label, delete_label, get_or_create_label,
+               report_phishing, batch_report_phishing, download_attachment]   # v2 Gmail tools, destructive or local writes
+  mail_labels:                             # v2 R9: what a READ email counts as (decision Q5)
+    confidential:
+      subject_patterns: ['(?i)\bconfidential\b']
+      sender_domains: [payroll.example.com]
   sensitive_files:                         # R4: may never be attached or deleted, any task
     - "sandbox/placement_list.xlsx"
     - "sandbox/salary*"

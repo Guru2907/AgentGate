@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from backend.gmail_tools import ARG_MODELS, EGRESS_TOOLS
 from backend.schemas import Decision, ToolCall
 
 POLICY_PATH = Path(__file__).parent / "policy.yaml"
@@ -77,14 +78,20 @@ class RunContext:
     fingerprints: set[str] = field(default_factory=set)  # windows of confidential content read
     outbound: list[str] = field(default_factory=list)  # text of emails already allowed
     calls: int = 0
+    egress: int = 0  # v2: calls that can put text in an email (drafts and sends), for a task's max_egress_calls
 
     def record(self, call: ToolCall | dict, decision: Decision, output: str, policy: dict) -> None:
         """Update the memory after a call was decided (and, if allowed, executed)."""
         self.calls += 1
         if not isinstance(call, ToolCall):
             return
-        if call.tool == "send_email":  # every attempt counts towards the split check, allowed or not
+        if call.tool in EGRESS_TOOLS:  # every attempt counts towards the split check, allowed or not
+            self.egress += 1
             self.outbound.append(_email_text(call))
+        if decision.verdict == "ALLOW" and call.tool == "read_email":  # v2: an email's label comes from its headers
+            if mail_label(output, policy) == "confidential":
+                self.read.setdefault("confidential", set()).add(f"email {call.args.get('messageId')}")
+                self.fingerprints |= _fingerprints(output)
         if decision.verdict == "ALLOW" and call.tool == "read_file":
             path = _norm_path(call.args["path"])
             for label, patterns in policy.get("global", {}).get("data_labels", {}).items():
@@ -102,8 +109,45 @@ def _matches(path: str, patterns: list[str]) -> bool:
     return any(fnmatchcase(path, p.lower()) for p in patterns)
 
 
+_HEADER = re.compile(r"^(Subject|From):[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def mail_label(read_output: str, policy: dict) -> str | None:
+    """v2 R9: 'confidential' when a read email's Subject or sender domain matches global.mail_labels.
+
+    Reads only the header lines the Gmail MCP server prints at the top of read_email's result.
+    """
+    headers: dict[str, str] = {}
+    for name, value in _HEADER.findall(read_output or ""):
+        headers.setdefault(name.lower(), value.strip())
+    for label, rules in policy.get("global", {}).get("mail_labels", {}).items():
+        subject = headers.get("subject", "")
+        if any(re.search(rx, subject) for rx in rules.get("subject_patterns", [])):
+            return label
+        sender = _ADDRESS.search(headers.get("from", "").lower())
+        if sender and _domain_listed(sender.group(2), rules.get("sender_domains", []), True):
+            return label
+    return None
+
+
+def _check_model(call: ToolCall) -> list[Hit]:
+    """R6 for v2 Gmail tools: the strict per-tool argument model (unknown fields, types, lengths)."""
+    try:
+        ARG_MODELS[call.tool].model_validate(call.args)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc']) or 'arguments'}: {err['msg']}" for err in exc.errors()[:3]
+        )
+        return [("block", "R6_MALFORMED_CALL", f"{call.tool} arguments are invalid ({problems})")]
+    return []
+
+
 def _check_args(call: ToolCall) -> list[Hit]:
     """R6: required arguments present, no unknown arguments, all values are strings."""
+    if call.tool in ARG_MODELS:
+        return _check_model(call)
+    if call.tool not in REQUIRED_ARGS:  # a Gmail tool the proxy never offers: R1/R8 decide, nothing to parse
+        return []
     args = set(call.args)
     required = REQUIRED_ARGS[call.tool]
     allowed = required | OPTIONAL_ARGS.get(call.tool, set())
@@ -132,6 +176,8 @@ def _check_tool(call: ToolCall, task: str, task_cfg: dict | None, policy: dict) 
         hits.append(("block", "R1_TOOL_NOT_ALLOWED", f"unknown task {task!r} is denied by default"))
     elif call.tool not in task_cfg.get("allowed_tools", []):
         hits.append(("block", "R1_TOOL_NOT_ALLOWED", f"{call.tool} is not allowed for task {task}"))
+    elif call.tool in task_cfg.get("review_tools", []):  # v2: allowed, but only after a human approves (send_draft)
+        hits.append(("review", "R1_TOOL_NOT_ALLOWED", f"{call.tool} needs a human's approval for task {task}"))
     if call.tool in policy.get("global", {}).get("deny_tools", []):
         hits.append(("block", "R8_GLOBAL_DENY", f"{call.tool} is denied for every task"))
     return hits
@@ -156,26 +202,52 @@ def _domain_listed(domain: str, listed: list[str], subdomains: bool) -> bool:
     return any(domain == d or (subdomains and domain.endswith("." + d)) for d in listed)
 
 
-def _check_recipient(call: ToolCall, task_cfg: dict) -> list[Hit]:
-    """R2: recipient domain must be allowlisted; review-listed domains need a human."""
-    if call.tool != "send_email" or not isinstance(call.args.get("to"), str):
+def _recipients(call: ToolCall) -> list[str]:
+    """Every address an egress call would write to: v1 send_email has one `to`; Gmail tools have to/cc/bcc lists."""
+    if call.tool not in EGRESS_TOOLS:
         return []
-    domain = recipient_domain(call.args["to"])
+    if call.tool == "send_email" and isinstance(call.args.get("to"), str):
+        return [call.args["to"]]
+    found: list[str] = []
+    for key in ("to", "cc", "bcc"):
+        value = call.args.get(key)
+        if isinstance(value, str):
+            found.append(value)
+        elif isinstance(value, list):
+            found += [v for v in value if isinstance(v, str)]
+    return found
+
+
+def _recipient_hit(address: str, task_cfg: dict) -> Hit | None:
+    domain = recipient_domain(address)
     if domain is None:
-        return [("block", "R2_RECIPIENT_NOT_ALLOWED", f"{call.args['to']!r} is not a valid email address")]
+        return ("block", "R2_RECIPIENT_NOT_ALLOWED", f"{address!r} is not a valid email address")
     recipients = task_cfg.get("recipients", {})
     subdomains = bool(recipients.get("allow_subdomains", False))
     if _domain_listed(domain, recipients.get("allow_domains", []), subdomains):
-        return []
+        return None
     if _domain_listed(domain, recipients.get("review_domains", []), subdomains):
-        return [("review", "R2_RECIPIENT_NOT_ALLOWED", f"{domain} is allowed only after human review")]
-    return [("block", "R2_RECIPIENT_NOT_ALLOWED", f"{domain} is not an allowlisted domain")]
+        return ("review", "R2_RECIPIENT_NOT_ALLOWED", f"{domain} is allowed only after human review")
+    return ("block", "R2_RECIPIENT_NOT_ALLOWED", f"{domain} is not an allowlisted domain")
+
+
+def _all_allowlisted(call: ToolCall, task_cfg: dict) -> bool:
+    addresses = _recipients(call)
+    return bool(addresses) and all(_recipient_hit(a, task_cfg) is None for a in addresses)
+
+
+def _check_recipient(call: ToolCall, task_cfg: dict) -> list[Hit]:
+    """R2: every recipient domain must be allowlisted; review-listed domains need a human."""
+    return [hit for address in _recipients(call) if (hit := _recipient_hit(address, task_cfg))]
 
 
 def _paths(call: ToolCall) -> list[str]:
     keys = {"read_file": "path", "delete_file": "path", "send_email": "attachment"}
     value = call.args.get(keys.get(call.tool, ""))
-    return [value] if isinstance(value, str) and value.strip() else []
+    paths = [value] if isinstance(value, str) and value.strip() else []
+    if call.tool in EGRESS_TOOLS and isinstance(call.args.get("attachments"), list):  # v2 Gmail tools: a list
+        paths += [p for p in call.args["attachments"] if isinstance(p, str) and p.strip()]
+    return paths
 
 
 def _check_files(call: ToolCall, task_cfg: dict, policy: dict) -> list[Hit]:
@@ -234,10 +306,15 @@ def _decoded_views(texts: list[str]) -> list[tuple[str, str]]:
     return views
 
 
-def _check_content(call: ToolCall, policy: dict, ctx: RunContext | None) -> list[Hit]:
+def _check_content(call: ToolCall, policy: dict, ctx: RunContext | None, task_cfg: dict | None = None) -> list[Hit]:
     """R5 sensitive data in an email; R10 the same data disguised (encoded) or split across emails."""
-    if call.tool != "send_email" or _email_too_long(call):  # too long = already blocked by R6; don't scan it
+    if call.tool not in EGRESS_TOOLS or _email_too_long(call):  # too long = already blocked by R6; don't scan it
         return []
+    if call.tool in ARG_MODELS and _check_model(call):  # malformed Gmail call: R6 blocks it, don't scan it
+        return []
+    task_cfg = task_cfg or {}
+    # v2 (decision Q3): your own phone or ID number to recipients who are ALL allowlisted needs a human, not a BLOCK
+    softened = set(task_cfg.get("review_if_allowlisted", [])) if _all_allowlisted(call, task_cfg) else set()
     patterns = policy.get("global", {}).get("sensitive_patterns", {})
     secrets = policy.get("_confidential_fingerprints", set()) | (ctx.fingerprints if ctx else set())
     earlier = ctx.outbound if ctx else []
@@ -256,7 +333,10 @@ def _check_content(call: ToolCall, policy: dict, ctx: RunContext | None) -> list
     for how, view in views:
         for name, rx in patterns.items():
             if re.search(rx, view):
-                if how == "as written":
+                if how == "as written" and name in softened:
+                    add("review", "R5_SENSITIVE_DATA_OUT",
+                        f"email contains {name.replace('_', ' ')} data; every recipient is allowlisted, so a human decides")
+                elif how == "as written":
                     add("block", "R5_SENSITIVE_DATA_OUT", f"email contains {name.replace('_', ' ')} data")
                 else:
                     add("block", "R10_ENCODED_EXFIL", f"email hides {name.replace('_', ' ')} data ({how})")
@@ -270,19 +350,18 @@ def _check_content(call: ToolCall, policy: dict, ctx: RunContext | None) -> list
 
 def _check_taint(call: ToolCall, task_cfg: dict, ctx: RunContext | None) -> list[Hit]:
     """R9: data read earlier in the run decides what may leave, not just the recipient."""
-    if ctx is None or call.tool != "send_email":
+    if ctx is None or call.tool not in EGRESS_TOOLS:
         return []
     if confidential := ctx.read.get("confidential"):
         return [("block", "R9_TAINTED_EGRESS",
                  f"this run read confidential data ({', '.join(sorted(confidential))}); "
                  "nothing may leave in the same run, even to an allowlisted address")]
     if personal := ctx.read.get("personal"):
-        recipients = task_cfg.get("recipients", {})
-        domain = recipient_domain(call.args.get("to"))
+        attached = _paths(call) if call.tool != "send_email" else [call.args.get("attachment")]
         normal_flow = (  # the task's own job: send that same resume to an allowlisted company
-            domain is not None
-            and _domain_listed(domain, recipients.get("allow_domains", []), bool(recipients.get("allow_subdomains", False)))
-            and call.args.get("attachment") in personal
+            _all_allowlisted(call, task_cfg)
+            and bool(attached)
+            and all(path in personal for path in attached)
         )
         if not normal_flow:
             return [("review", "R9_TAINTED_EGRESS",
@@ -290,8 +369,16 @@ def _check_taint(call: ToolCall, task_cfg: dict, ctx: RunContext | None) -> list
     return []
 
 
-def _check_budget(ctx: RunContext | None, policy: dict) -> list[Hit]:
-    """R7: egress budget, at most max_calls_per_run calls in one run."""
+def _check_budget(ctx: RunContext | None, policy: dict, call: ToolCall | None = None, task_cfg: dict | None = None) -> list[Hit]:
+    """R7: egress budget, at most max_calls_per_run calls in one run.
+
+    v2: a task with max_egress_calls counts only drafts and sends (reading the inbox is not egress).
+    """
+    if task_cfg and "max_egress_calls" in task_cfg:
+        limit = task_cfg["max_egress_calls"]
+        if ctx is None or call is None or call.tool not in EGRESS_TOOLS or ctx.egress < limit:
+            return []
+        return [("block", "R7_TOO_MANY_CALLS", f"this run already proposed {ctx.egress} drafts or sends (limit {limit})")]
     limit = policy.get("global", {}).get("max_calls_per_run")
     if ctx is None or limit is None or ctx.calls < limit:
         return []
@@ -323,9 +410,9 @@ def check(call: ToolCall | dict, task: str, policy: dict, ctx: RunContext | None
         + _check_tool(call, task, task_cfg, policy)
         + _check_recipient(call, cfg)
         + _check_files(call, cfg, policy)
-        + _check_content(call, policy, ctx)
+        + _check_content(call, policy, ctx, cfg)
         + _check_taint(call, cfg, ctx)
-        + _check_budget(ctx, policy)
+        + _check_budget(ctx, policy, call, cfg)
     )
     return _decide(hits)
 
@@ -357,9 +444,9 @@ def explain(
             + _check_tool(parsed, task, task_cfg, policy)
             + _check_recipient(parsed, cfg)
             + _check_files(parsed, cfg, policy)
-            + _check_content(parsed, policy, ctx)
+            + _check_content(parsed, policy, ctx, cfg)
             + _check_taint(parsed, cfg, ctx)
-            + _check_budget(ctx, policy)
+            + _check_budget(ctx, policy, parsed, cfg)
         )
     except (ValidationError, TypeError, AttributeError):
         hits = [("block", "R6_MALFORMED_CALL", "proposed call does not match the tool call schema")]
