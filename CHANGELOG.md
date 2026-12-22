@@ -10,6 +10,7 @@ MCP (Model Context Protocol), with a live, published evaluation.
 
 - **v2 design docs** in `docs/v2/`: the Gmail MCP server choice (ArtyMcLabin/Gmail-MCP-Server pinned to v1.2.4, scopes `gmail.readonly` + `gmail.compose`), the test-inbox setup guide (Testing-mode OAuth, 7-day token expiry, free API), and the proxy design with its threat model and open questions. No proxy code yet.
 - **30 synthetic seed emails** (`data/v2/inbox_seed/`: 12 normal, 10 hostile, 8 borderline) with the verdict each should get, and `scripts/v2/plant_inbox.py` to import them into the test inbox (offline `--dry-run`, idempotent, tested without Google libraries).
+- **v2 design decided** (22 Dec): log hashes + a 500-character preview, every send needs a human, hidden `reply_all`, confidential mail by policy patterns, the proxy as a separate process, one run = one MCP session (30-minute cap). A phone or ID number to an allowlisted recipient now goes to REVIEW instead of BLOCK (seed emails 024 and 027).
 
 ### v1.1 (honest baseline, tag `v1.1`)
 
