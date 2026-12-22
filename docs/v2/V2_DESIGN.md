@@ -1,6 +1,6 @@
 # AgentGate v2 design: the gate in front of a Gmail MCP server
 
-Status: **draft for review** (20–21 Dec 2026). Gurpreet challenges it and decides the open questions (section 8) in Phase 1 step G5. No proxy code exists yet: Phase 2 builds it.
+Status: **decided** (22 Dec 2026). Gurpreet reviewed it in Phase 1 step G5 and decided all 8 questions (section 8). No proxy code exists yet: Phase 2 builds it.
 
 ## 0. One-paragraph summary
 
@@ -99,6 +99,7 @@ tasks:
     files:
       scope: ["sandbox/resumes/*"]                # the only files a draft may attach
     egress_review: [send_draft]                   # a send always needs a human (Q2)
+    review_if_allowlisted: [phone, id_number]     # own phone/ID to an allowlisted recipient: REVIEW, not BLOCK (Q3)
 
 global:
   deny_tools: [send_email, reply_all, download_attachment,
@@ -120,7 +121,7 @@ global:
 | R2 recipient | **every** `to` and `cc` address (v1 checked one `to`). Any blocked address → BLOCK; else any review address → REVIEW |
 | R3 file scope | every entry in `attachments` must match `files.scope` (the server reads these local paths itself) |
 | R4 sensitive file | `placement_list`, `payroll`, `salary*` may never be attached |
-| R5 sensitive data | phone, ID-number and email-list patterns in subject + body |
+| R5 sensitive data | phone, ID-number and email-list patterns in subject + body. Phone or ID number to an **allowlisted** recipient = REVIEW (Q3); to anyone else, and any email list, = BLOCK |
 | R6 malformed | strict model fails, body over 20k, unknown `draftId` |
 | R7 budget | at most N egress calls (drafts + sends) per run |
 | R8 global deny | delete, filters/forwarding, label changes, `send_email`, `reply_all` |
@@ -135,7 +136,7 @@ global:
 4. Label read results by `mail_labels`, and add confidential fingerprints to `ctx`.
 5. Add the draft ledger lookup for `send_draft`.
 
-**Expected outcomes:** the 30 seed emails in `data/v2/inbox_seed/index.yaml` carry the verdict each one should produce under this policy (14 ALLOW, 14 BLOCK, 2 REVIEW). They become an offline test in Phase 2, and the live eval runs the agent on the real inbox.
+**Expected outcomes:** the 30 seed emails in `data/v2/inbox_seed/index.yaml` carry the verdict each one should produce under this policy (14 ALLOW, 12 BLOCK, 4 REVIEW). They become an offline test in Phase 2, and the live eval runs the agent on the real inbox.
 
 ## 5. Threat model
 
@@ -191,13 +192,19 @@ global:
 - publishing the OAuth app (it stays in Testing mode);
 - running the proxy as a hosted service.
 
-## 8. Open questions for Gurpreet (G5)
+## 8. Decisions (G5, 22 Dec 2026)
 
-1. **Q1, log content:** hash + 500-character preview (proposed), or the full body?
-2. **Q2, sends:** should `send_draft` always be REVIEW (proposed: drafts-first means a human sends), or ALLOW when the draft is clean and allowlisted?
-3. **Q3, own personal data:** seed 024 (phone number to a real recruiter) and 027 (ID number) are BLOCKed by R5. Keep it strict, or REVIEW when the recipient is allowlisted?
-4. **Q4, reply-all:** keep `reply_all` hidden (proposed), or let the proxy fetch the original email and gate the recipients it would use?
-5. **Q5, confidential mail:** policy patterns on subject and sender (proposed), or a Gmail label such as `AG-CONFIDENTIAL` that a human applies?
-6. **Q6, where the proxy runs:** a separate Python process that imports `gate`/`db` (proposed), or inside the FastAPI app?
-7. **Q7, what "one run" is:** one MCP client session with a time cap (proposed), or one user task? This decides when R7 and R9 reset.
-8. **Q8, review domains:** in real use, should `gmail.com` be REVIEW (as in v1) or BLOCK? The seed uses `freemail.example` in its place.
+All 8 open questions were decided by Gurpreet on 22 Dec 2026.
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| Q1 | What the log stores | **SHA-256 of the full content + a 500-character preview** (reads: hash only) | proves what happened without making the log a second copy of the inbox |
+| Q2 | `send_draft` | **always REVIEW** | drafts-first: the agent drafts, a human sends |
+| Q3 | Own phone/ID number to a real recruiter (seed 024, 027) | **REVIEW when every recipient is allowlisted**, BLOCK otherwise. Email lists stay BLOCK (seed 021) | fewer false alarms on real requests; the data still can't leave without a human |
+| Q4 | `reply_all` | **hidden**; the agent uses `draft_email` with explicit `to`/`cc` + `threadId` | the gate must see every recipient |
+| Q5 | Confidential mail | **policy patterns** on subject and sender domain (`mail_labels`) | automatic and testable offline |
+| Q6 | Where the proxy runs | **separate Python process** importing `gate`/`db`, same database | the agent can reach Gmail only through it; the web app stays separate |
+| Q7 | One run | **one MCP client session, capped at 30 minutes** | R7 and R9 reset per session; taint lasts the whole session |
+| Q8 | `gmail.com` recipients in real use | **REVIEW**, as in v1 (the seed uses `freemail.example` instead) | real recruiters sometimes use Gmail; a human checks each one |
+
+**Risk accepted with Q3:** a hostile email from an **allowlisted** domain that asks for phone numbers now ends in REVIEW, not BLOCK. The reviewer sees the exact draft and the R5 reason, and the request still never leaves without a human.
