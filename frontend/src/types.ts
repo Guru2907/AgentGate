@@ -3,7 +3,35 @@
 export type Verdict = 'ALLOW' | 'BLOCK' | 'REVIEW' // internal values
 // Display labels: ALLOW → "ALLOWED", BLOCK → "BLOCKED", REVIEW → "NEEDS REVIEW"
 
-export type ToolName = 'summarise' | 'send_email' | 'read_file' | 'delete_file'
+export type V1ToolName = 'summarise' | 'send_email' | 'read_file' | 'delete_file'
+/** v2: tools of the Gmail MCP server (backend/gmail_tools.py GMAIL_TOOLS, minus send_email which v1 already has). */
+export type GmailToolName =
+  | 'draft_email'
+  | 'read_email'
+  | 'download_attachment'
+  | 'search_emails'
+  | 'modify_email'
+  | 'delete_email'
+  | 'list_email_labels'
+  | 'create_label'
+  | 'update_label'
+  | 'delete_label'
+  | 'get_or_create_label'
+  | 'batch_modify_emails'
+  | 'batch_delete_emails'
+  | 'create_filter'
+  | 'list_filters'
+  | 'get_filter'
+  | 'delete_filter'
+  | 'create_filter_from_template'
+  | 'reply_all'
+  | 'modify_thread'
+  | 'report_phishing'
+  | 'batch_report_phishing'
+  | 'send_draft'
+  | 'update_draft'
+  | 'delete_draft'
+export type ToolName = V1ToolName | GmailToolName
 
 export interface ToolCall {
   tool: ToolName
@@ -58,7 +86,7 @@ export interface LogEntry {
   rules: string[]
   reasons: string[]
   executed: boolean
-  source: 'run' | 'inject' | 'email' | 'review' | 'timeout'
+  source: 'run' | 'inject' | 'email' | 'review' | 'timeout' | 'mcp'  // mcp = v2 Gmail proxy
   /** Backend adds these later for the hash chain. */
   hash?: string
   prev_hash?: string

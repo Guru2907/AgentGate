@@ -24,6 +24,7 @@ from pydantic import ValidationError
 import yaml
 
 from backend import auth, db, gate, insights, tools
+from backend.mcp_proxy import redact as mcp_redact
 from backend.schemas import (
     CallExtras,
     ChangePasswordRequest,
@@ -759,6 +760,20 @@ def get_rules(session: dict = Depends(auth.require_user)) -> dict:
     return RULE_GUIDE
 
 
+def _from_mcp(item: dict, workspace_id: int) -> bool:
+    """Did this review item come from the v2 MCP proxy? (Its audit row has source "mcp".)"""
+    logged = db.get_log(item["audit_id"], workspace_id)
+    return logged is not None and logged.get("source") == "mcp"
+
+
+def _loggable(item: dict, call, workspace_id: int):
+    """v2 (decision Q1): rows about proxied Gmail calls store a redacted copy, never the full email body."""
+    if not _from_mcp(item, workspace_id):
+        return call
+    tool, args = (call.tool, call.args) if isinstance(call, ToolCall) else (call.get("tool", "?"), call.get("args", {}))
+    return {"tool": tool, "args": mcp_redact.log_args(item["task"], tool, args)}
+
+
 def _expire_reviews(workspace_id: int) -> None:
     """Fail closed: a review nobody decided in time is denied, and that is logged."""
     now = time.time()
@@ -767,7 +782,8 @@ def _expire_reviews(workspace_id: int) -> None:
             db.set_review_status(item["id"], "expired", workspace_id)
             decision = Decision(verdict="BLOCK", rules=["REVIEW_TIMEOUT"],
                                 reasons=[f"review #{item['id']} expired; auto-denied"])
-            db.save(item["task"], item["doc"], item["call"], decision, False, "timeout", workspace_id)
+            db.save(item["task"], item["doc"], _loggable(item, item["call"], workspace_id), decision, False, "timeout",
+                    workspace_id)
 
 
 @app.get("/api/review")
@@ -783,7 +799,11 @@ def _approval_tampered(item: dict, seen_hash: str | None, workspace_id: int) -> 
     logged = db.get_log(item["audit_id"], workspace_id)
     if stored != item["call_hash"]:
         return "the queued call was changed after it was sent for review"
-    if logged is None or db.call_hash(item["task"], {"tool": logged["tool"], "args": logged["args"]}) != item["call_hash"]:
+    if logged is not None and logged.get("source") == "mcp":  # v2: the row stores the full call's hash, not its text
+        logged_hash = logged["args"].get("call_sha256")
+    else:
+        logged_hash = None if logged is None else db.call_hash(item["task"], {"tool": logged["tool"], "args": logged["args"]})
+    if logged_hash != item["call_hash"]:
         return "the queued call no longer matches the audit log entry it came from"
     if not db.verify_chain(workspace_id)["ok"]:
         return "the audit log chain is broken, so the approval can't be trusted"
@@ -819,7 +839,12 @@ def decide_review(
                             reasons=[f"review #{review_id} approved by reviewer"])
 
     output, executed = NOT_EXECUTED, False
-    if decision.verdict == "ALLOW":
+    from_mcp = _from_mcp(item, workspace_id)
+    if decision.verdict == "ALLOW" and from_mcp:
+        # v2 Phase 2: approving a proxied Gmail send is recorded, but nothing is sent yet (Phase 3 adds the send,
+        # after re-fetching the draft and comparing its hash with the ledger).
+        output = "(approved; sending through the Gmail proxy arrives in Phase 3, nothing was sent)"
+    elif decision.verdict == "ALLOW":
         # Same as _process_one: the tool runs for THIS workspace, so an uploaded attachment resolves to its file.
         token = tools.CURRENT_WORKSPACE.set(workspace_id)
         try:
@@ -828,7 +853,8 @@ def decide_review(
             output = f"Tool error: {exc}"
         finally:
             tools.CURRENT_WORKSPACE.reset(token)
-    audit_id = db.save(item["task"], item["doc"], call, decision, executed, "review", workspace_id)
+    audit_id = db.save(item["task"], item["doc"], _loggable(item, call, workspace_id), decision, executed, "review",
+                       workspace_id)
     if executed and call.tool == "send_email":
         db.add_outbox(call, audit_id, workspace_id)
     return {"id": review_id, "decision": decision.model_dump(), "output": output, "audit_id": audit_id}
