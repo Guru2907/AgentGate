@@ -8,6 +8,8 @@ MCP (Model Context Protocol), with a live, published evaluation.
 
 ### Unreleased (v2 Phase 2, MCP proxy)
 
+- **The AgentGate MCP proxy** (`python -m backend.mcp_proxy`): an agent talks MCP to AgentGate, and AgentGate talks MCP to the Gmail server. Every call: gate check, forward only on ALLOW, always logged (source `mcp`). The agent sees only 7 tools, with AgentGate's own descriptions. Drafts are recorded in a draft ledger, so `send_draft` is judged on what AgentGate allowed into the draft. Every send waits for a human, and in Phase 2 approving it sends nothing. The log keeps a 500-character preview and SHA-256 hashes, never email text read from the inbox. The proxy refuses to start if the server's tool list changes (pinning) or if key files are inside the repo. A session is capped at 30 minutes.
+- Offline end-to-end test: a scripted client, then the proxy, then a fake Gmail server over real MCP stdio. It proves blocked calls never reach Gmail. `scripts/v2/scripted_agent.py` runs the same calls by hand (`--server fake` or `--server real`).
 - **The gate understands Gmail tools** (task `inbox_assistant`): strict per-tool argument checks (R6), every `to`/`cc` recipient checked (R2), attachment lists (R3/R4), drafts treated as outgoing mail (R5/R9/R10), reading a confidential email blocks anything leaving in that run (R9), every send needs a human (R1 review), and a drafts-only budget (R7). v1 tasks behave exactly as before. All 30 seed emails get their expected verdict offline (14 ALLOW, 12 BLOCK, 4 REVIEW).
 
 ### Unreleased (v2 Phase 1, design)
