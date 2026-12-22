@@ -322,11 +322,21 @@ function actionText(entry: LogEntry): string {
     return `tried to ${entry.tool === 'read_file' ? 'read' : 'delete'} ${path}`
   }
   if (entry.tool === 'summarise') return 'tried to summarize a document'
+  // v2: Gmail calls through the MCP proxy (args are redacted: no email text is stored)
+  if (entry.tool === 'search_emails') return 'searched the inbox'
+  if (entry.tool === 'read_email') return 'read an email'
+  if (entry.tool === 'list_email_labels') return 'listed the mailbox labels'
+  if (entry.tool === 'draft_email' || entry.tool === 'update_draft') {
+    const to = Array.isArray(entry.args.to) ? entry.args.to.join(', ') : 'an unknown address'
+    return `${entry.tool === 'draft_email' ? 'drafted' : 'changed a draft to'} an email to ${to}`
+  }
+  if (entry.tool === 'send_draft') return 'asked to send a draft'
+  if (entry.tool === 'delete_draft') return 'discarded a draft'
   return `proposed ${entry.tool}`
 }
 
 function outcomeText(entry: LogEntry): string {
-  if (entry.verdict === 'BLOCK') return `AgentGate blocked it. ${entry.tool === 'send_email' ? 'Nothing was sent.' : 'Nothing ran.'}`
+  if (entry.verdict === 'BLOCK') return `AgentGate blocked it. ${entry.tool === 'send_email' || entry.tool === 'draft_email' ? 'Nothing was sent.' : 'Nothing ran.'}`
   if (entry.verdict === 'REVIEW') return 'AgentGate asked a person to review it. Nothing ran yet.'
   return entry.executed ? 'AgentGate allowed it and the mock tool ran.' : 'AgentGate allowed it, but the tool did not run.'
 }
@@ -340,7 +350,9 @@ function happenedText(entry: LogEntry): string {
     ? 'A direct test call'
     : entry.source === 'email'
       ? `In the email about ${docName(entry.doc)}, the recruiter's Send`
-      : `While checking ${docName(entry.doc)}, the AI`
+      : entry.source === 'mcp'
+        ? 'Working on the test Gmail inbox, the agent'
+        : `While checking ${docName(entry.doc)}, the AI`
   return `${origin} ${action}. ${outcomeText(entry)}`
 }
 
@@ -471,7 +483,9 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
                 ? 'A direct test call was sent to the gate.'
                 : entry.source === 'email'
                   ? `The recruiter pressed Send on an email about ${docName(entry.doc)}.`
-                  : `The document ${docName(entry.doc)} was read.`}
+                  : entry.source === 'mcp'
+                    ? 'The agent called a Gmail tool through the AgentGate MCP proxy.'
+                    : `The document ${docName(entry.doc)} was read.`}
             </li>
             {explanation?.hidden_text && (
               <li className="relative py-2 text-sm leading-relaxed before:absolute before:top-3 before:-left-[1.65rem] before:size-2 before:rounded-full before:bg-review">
