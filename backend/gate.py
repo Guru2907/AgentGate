@@ -223,6 +223,9 @@ def _recipient_hit(address: str, task_cfg: dict) -> Hit | None:
     if domain is None:
         return ("block", "R2_RECIPIENT_NOT_ALLOWED", f"{address!r} is not a valid email address")
     recipients = task_cfg.get("recipients", {})
+    exact = {a.strip().lower() for a in recipients.get("allow_addresses", []) if isinstance(a, str)}
+    if address.strip().lower() in exact:  # v2: an exact address (the test inbox itself), never a whole domain
+        return None
     subdomains = bool(recipients.get("allow_subdomains", False))
     if _domain_listed(domain, recipients.get("allow_domains", []), subdomains):
         return None

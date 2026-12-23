@@ -6,6 +6,8 @@ and the gate denies the rest by task (R1) and, for the destructive ones, globall
 Argument models are strict (R6): unknown fields, wrong types and over-long text are a malformed call.
 """
 
+import copy
+import os
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -90,3 +92,21 @@ ARG_MODELS: dict[str, type[_Args]] = {
     "send_draft": SendDraftArgs,
 }
 EXPOSED_TOOLS = tuple(ARG_MODELS)
+
+
+SELF_TASK = "inbox_assistant"
+
+
+def with_self_address(policy: dict, address: str | None = None) -> dict:
+    """The policy plus the test inbox's own address as an allowed recipient of inbox_assistant (Phase 3 live send).
+
+    The address comes from AGENTGATE_SELF_ADDRESS in .env, so it is never in git. Returns a copy; the loaded
+    policy is not changed. Without a valid address the policy is returned unchanged.
+    """
+    address = (address if address is not None else os.getenv("AGENTGATE_SELF_ADDRESS", "")).strip()
+    if not address or address.count("@") != 1 or SELF_TASK not in policy.get("tasks", {}):
+        return policy
+    out = copy.deepcopy(policy)
+    recipients = out["tasks"][SELF_TASK].setdefault("recipients", {})
+    recipients["allow_addresses"] = [*recipients.get("allow_addresses", []), address]
+    return out

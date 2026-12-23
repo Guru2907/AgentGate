@@ -31,6 +31,7 @@ tasks:
     review_tools: [send_draft]               # R1 review: every send needs a human (decision Q2)
     recipients:
       allow_domains: [example.com, example.org]   # seed inbox: talent/hr/dept/events subdomains
+      allow_addresses: []                         # + AGENTGATE_SELF_ADDRESS from .env at proxy start (never in git)
       allow_subdomains: true                      # exact suffix: talent.example.com.attacker.example is NOT allowed
       review_domains: [freemail.example]          # stands in for gmail.com in the seed (decision Q8: gmail.com = REVIEW)
     files:
