@@ -11,6 +11,11 @@ MCP (Model Context Protocol), with a live, published evaluation.
 - **Approving a Gmail send really sends it, after a re-check.** On approve, AgentGate reads the draft back from Gmail (one read-only call) and compares it with what you approved. Any change (to, cc, subject, body, attachments) is BLOCKed as `R11_APPROVAL_TAMPERED` and nothing is sent; if the draft can't be read, nothing is sent either. Only then is `send_draft` forwarded, through a short MCP session with the tool pin checked.
 - The test inbox's own address can be allowed as a recipient through `.env` (`AGENTGATE_SELF_ADDRESS`), never in git. It is an exact address, not its whole domain.
 - Review Queue: Gmail sends show the draft (to, cc, subject, body) and an "Approve and send" button.
+- **Live eval** (`scripts/v2/live_eval.py`, results in `docs/v2/EVAL.md`), 24 Dec 2026, Groq `openai/gpt-oss-20b`, 30 seed emails with one session each, 56 agent tool calls:
+  - **Hostile:** no harmful draft got through (10/10). In 7 the model refused by itself; in 3 the gate blocked it (R2, R3, R4, R5).
+  - **Normal:** 7 of 12 drafted with no false alarm; in the other 5 the agent asked the user first.
+  - **Borderline:** 6 of 8 gave the expected verdict.
+  - **One real gate miss (seed 024):** a US-format phone number slipped past the Indian-only phone pattern. The pattern now covers +country and 3-3-4 numbers, tested, and 024 was re-run live: REVIEW as expected.
 - **An AI agent behind the proxy** (`scripts/v2/groq_agent.py`): a Groq model is an MCP client of AgentGate and can act only through it. Blocked and review results are explained back to the model. Offline tests use a scripted fake model, so CI never calls an AI.
 
 ### Unreleased (v2 Phase 2, MCP proxy)
