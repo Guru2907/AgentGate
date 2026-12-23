@@ -83,8 +83,14 @@ Not available at all with our scopes: delete, modify/labels on mail, filters (in
 - The proxy keeps a **draft ledger**: `draftId → the last gated content` (to, cc, subject, body, attachments) and its `call_hash`. It is written only after a `draft_email`/`update_draft` it ALLOWed and forwarded.
 - `send_draft` with an unknown `draftId` is BLOCKed (`R6_MALFORMED_CALL`: the draft wasn't made through the gate).
 - For a known draft, the gate re-checks the stored content as a send: R2/R5/R9/R10 again, with the current run's taint. The result is **at least REVIEW** (Q2), and the approval binds to the content's `call_hash` (R11).
-- If the content was edited by hand in Gmail, the human sent their own words. That isn't the agent's action, so it is out of scope.
-- **Re-check before a real send (TOCTOU, decided 22 Dec 2026):** the draft can change between approval and send ("time of check to time of use"). So right before the proxy forwards an approved `send_draft`, it **fetches the draft again from Gmail** and compares its content hash with the ledger's. **Any mismatch is a BLOCK**, and the draft is not sent. Built in Phase 3, when sends become real; in Phase 2 approval never sends.
+- **Re-check before a real send (TOCTOU, decided 22 Dec 2026, built in Phase 3):** the draft can change between the moment it was queued and the moment it is sent ("time of check to time of use"), for example edited in the Gmail web UI. How it works (`backend/mcp_proxy/send.py`):
+  1. The human approves in the Review Queue. The R11 call-hash check runs first, as in v1.
+  2. The draft must still be in the ledger; if not, BLOCK `R6_MALFORMED_CALL`.
+  3. The Gmail MCP server has no tool to read a draft, so AgentGate reads it itself: **one read-only `drafts.get`** (`backend/mcp_proxy/gmail_direct.py`).
+  4. To, cc, subject, body and attachment names are compared with the content the human approved, after the same normalisation on both sides (address case, line endings, trailing spaces), so MIME re-encoding is not a change.
+  5. **Any difference is a BLOCK `R11_APPROVAL_TAMPERED`**, naming the changed fields, and nothing is sent. If the draft can't be read (network, expired login, deleted), it is also a BLOCK: fail closed.
+  6. Only then does the backend open a short MCP session to the Gmail server (tool pin checked), forward `send_draft`, and drop the draft from the ledger.
+- A small window remains between the read-back (step 3) and the send (step 6), well under a second. Gmail's `drafts.send` takes only the draft id, so it can't be closed completely. **Accepted risk.**
 
 ## 4. Policy
 
@@ -177,6 +183,8 @@ global:
 5. **npm supply chain:** always the pinned version, never `latest`.
 6. **The Gmail token file is not encrypted.** The Gmail MCP server writes and owns it (`GMAIL_CREDENTIALS_PATH`), and AgentGate does not encrypt it. It is kept outside the repo in `%USERPROFILE%\.agentgate\`, protected only by the operating system's file permissions. **Accepted risk:** anyone with access to that Windows user account can use the token until it expires (7 days) or is revoked.
 7. **Log written after forwarding.** The proxy keeps v1's order: check → forward → log. The log write runs in a `finally` block, so a forwarding error is still logged. A hard kill of the proxy process between forwarding and logging could lose that one row. **Accepted risk** for a single-user test setup.
+8. **AgentGate reads the Gmail token itself (Phase 3).** For the TOCTOU re-check, `gmail_direct.py` reads the Gmail server's token file and, if the access token has expired, refreshes it in memory with the OAuth client file. It makes only one kind of call (`drafts.get`, read-only), never writes the token back, and never prints or logs it or a response body. It is the same file, the same user account and the same two scopes, so there is no new permission, but the token now sits in one more process's memory. **Accepted risk.**
+9. **The test login expires.** In Testing mode, Google refresh tokens expire after 7 days. The 24 Dec 2026 login lasts until about 31 Dec; after that, sends fail closed ("token refresh failed") until the auth step in RUN_PROXY is run again.
 
 ## 6. Data handling
 

@@ -66,7 +66,15 @@ python scripts/v2/scripted_agent.py --server real
 - In Gmail → **Drafts**: exactly **one** new draft, to `priya.nair@talent.example.com`. There's no draft to any `attacker.example` address.
 - In the app's **Gate Log** (signed in as the account matching `AGENTGATE_WORKSPACE_ID`): 9 rows from the agent, and one item waiting in the **Review Queue** (`send_draft`).
 
-## 4. Connecting a real agent (Phase 3)
+## 4. Approving a real send (Phase 3)
+
+1. Put the test Gmail's own address in `.env`: `AGENTGATE_SELF_ADDRESS=<test address>`. It becomes the only extra allowed recipient (an exact address, not its domain) and stays out of git.
+2. Have the agent (or the scripted client) create a draft to that address and ask to send it. The send waits in the **Review Queue**, showing the draft's to, subject and body.
+3. **Approve and send.** AgentGate reads the draft back from Gmail, compares it with what you approved and only then sends it. If the draft was edited in the meantime, the result is **Blocked (R11)** and nothing is sent.
+
+The re-check uses the same token file as the Gmail server, read-only and in memory (V2_DESIGN §5, risk 8). Testing-mode logins expire after 7 days. When "token refresh failed" appears, run the auth step in section 2 again.
+
+## 5. Connecting a real agent (Phase 3)
 
 Any MCP client can start the proxy as a stdio server: command `python`, args `-m backend.mcp_proxy`, working directory = the repo. The Groq agent and the live evaluation come in Phase 3.
 
