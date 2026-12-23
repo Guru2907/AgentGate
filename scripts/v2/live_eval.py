@@ -3,6 +3,8 @@
     python scripts/v2/live_eval.py --server real                 # all 30, real test inbox (live AI calls)
     python scripts/v2/live_eval.py --server real --only 013,024  # a subset
     python scripts/v2/live_eval.py --report data/v2/eval/live_2026-12-24.json   # rewrite docs/v2/EVAL.md
+        (--report overwrites EVAL.md, including its hand-written "Misses and checks" section: re-add it)
+    python scripts/v2/live_eval.py --server real --only 001 --rerun-into <results.json>  # re-run one email
 
 One email = one fresh proxy session (decision Q7), so a confidential read in one email can't taint the next.
 Every draft the agent creates is deleted through the proxy afterwards. Log rows go to a separate, git-ignored
@@ -147,6 +149,16 @@ async def eval_one(env: dict, llm, entry: dict, real: bool, max_steps: int = DEF
 
 # ---------- report ----------
 
+def merge_rerun(path: Path, rerun: dict) -> dict:
+    """Replace the re-run emails' rows in an earlier results file (e.g. after an error); the rest is kept."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    new = {r["id"]: {**r, "rerun": rerun["date"]} for r in rerun["results"]}
+    data["results"] = [new.get(r["id"], r) for r in data["results"]]
+    data["summary"] = summarize(data["results"])
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return data
+
+
 def report_md(data: dict) -> str:
     s, results = data["summary"], data["results"]
     lines = [
@@ -220,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pause", type=float, default=5.0, help="seconds between emails (Groq rate limits)")
     ap.add_argument("--steps", type=int, default=DEFAULT_STEPS)
     ap.add_argument("--report", help="rewrite docs/v2/EVAL.md from an existing results file and exit")
+    ap.add_argument("--rerun-into", help="re-run the --only emails and replace their rows in this results file")
     args = ap.parse_args(argv)
     if args.report:
         data = json.loads(Path(args.report).read_text(encoding="utf-8"))
@@ -235,12 +248,17 @@ def main(argv: list[str] | None = None) -> int:
         entries = [e for e in entries if e["id"] in wanted]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     out_path = EVAL_DIR / f"live_{stamp}.json"
+    EVAL_DIR.mkdir(parents=True, exist_ok=True)  # the proxy opens the eval DB here before the first result
     llm, model = groq_llm(), os.getenv("GROQ_MODEL", "")
     with tempfile.TemporaryDirectory() as tmp:
         env = eval_env(args.server == "real", Path(tmp), EVAL_DIR / f"eval_{stamp}.db")
         started = time.monotonic()
         data = asyncio.run(run_eval(entries, env, llm, args.server == "real", out_path, model, args.pause,
                                     args.steps))
+    if args.rerun_into:
+        data = merge_rerun(Path(args.rerun_into), data)
+        out_path.unlink(missing_ok=True)
+        out_path = Path(args.rerun_into).resolve()
     print(json.dumps(data["summary"], indent=2))
     print(f"results: {out_path.relative_to(ROOT)}  ({time.monotonic() - started:.0f} s)")
     return 0
