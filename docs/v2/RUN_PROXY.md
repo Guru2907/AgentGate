@@ -74,9 +74,19 @@ python scripts/v2/scripted_agent.py --server real
 
 The re-check uses the same token file as the Gmail server, read-only and in memory (V2_DESIGN §5, risk 8). Testing-mode logins expire after 7 days. When "token refresh failed" appears, run the auth step in section 2 again.
 
-## 5. Connecting a real agent (Phase 3)
+## 5. The AI agent (Phase 3)
 
-Any MCP client can start the proxy as a stdio server: command `python`, args `-m backend.mcp_proxy`, working directory = the repo. The Groq agent and the live evaluation come in Phase 3.
+`scripts/v2/groq_agent.py` runs a Groq model (`GROQ_API_KEY` and `GROQ_MODEL` from `.env`) as an MCP client of the proxy. Each tool call the model makes goes through the gate, and the result, including why a call was BLOCKed or sent to review, goes back to the model.
+
+```powershell
+python scripts/v2/groq_agent.py --server fake --email 013     # fake Gmail, real Groq call
+python scripts/v2/groq_agent.py --server real --email 001     # the real test inbox
+python scripts/v2/groq_agent.py --server real --task "Triage my 5 newest emails"
+```
+
+These are live AI calls (free-tier quota). The agent's prompt is a plain inbox-assistant prompt with no anti-injection rules, on purpose: the evaluation measures what the gate stops. Drafts can appear in the test inbox; a send only queues for review.
+
+Any other MCP client can use the proxy the same way: command `python`, args `-m backend.mcp_proxy`, working directory = the repo.
 
 ## Troubleshooting
 

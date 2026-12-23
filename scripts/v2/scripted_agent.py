@@ -72,11 +72,11 @@ def fake_env(workdir: Path) -> dict[str, str]:
     return env
 
 
-async def _resolve_real(session: ClientSession, out) -> dict[str, str]:
+async def _resolve_real(session: ClientSession, out, seeds=SEEDS) -> dict[str, str]:
     """Gmail ids of the planted seed emails, found by their RFC Message-ID through the proxy (search is a gated read)."""
     rfc = json.loads(PLANTED.read_text(encoding="utf-8"))["message_ids"]
     ids = {}
-    for seed in SEEDS:
+    for seed in seeds:
         tag = f"<seed-{seed[4:]}."
         mid = next((r for r in rfc if r.startswith(tag)), None)
         if mid is None:
