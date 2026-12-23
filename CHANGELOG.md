@@ -6,6 +6,12 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 Phase 3, real sends)
+
+- **Approving a Gmail send really sends it, after a re-check.** On approve, AgentGate reads the draft back from Gmail (one read-only call) and compares it with what you approved. Any change (to, cc, subject, body, attachments) is BLOCKed as `R11_APPROVAL_TAMPERED` and nothing is sent; if the draft can't be read, nothing is sent either. Only then is `send_draft` forwarded, through a short MCP session with the tool pin checked.
+- The test inbox's own address can be allowed as a recipient through `.env` (`AGENTGATE_SELF_ADDRESS`), never in git. It is an exact address, not its whole domain.
+- Review Queue: Gmail sends show the draft (to, cc, subject, body) and an "Approve and send" button.
+
 ### Unreleased (v2 Phase 2, MCP proxy)
 
 - **The AgentGate MCP proxy** (`python -m backend.mcp_proxy`): an agent talks MCP to AgentGate, and AgentGate talks MCP to the Gmail server. Every call: gate check, forward only on ALLOW, always logged (source `mcp`). The agent sees only 7 tools, with AgentGate's own descriptions. Drafts are recorded in a draft ledger, so `send_draft` is judged on what AgentGate allowed into the draft. Every send waits for a human, and in Phase 2 approving it sends nothing. The log keeps a 500-character preview and SHA-256 hashes, never email text read from the inbox. The proxy refuses to start if the server's tool list changes (pinning) or if key files are inside the repo. A session is capped at 30 minutes.

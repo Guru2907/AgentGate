@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from backend import db, gate
 from backend.mcp_proxy import ledger, pin, redact, server
@@ -222,30 +221,3 @@ def test_downstream_starts_in_the_key_folder(monkeypatch, tmp_path):
     assert params.command == "C:\\Program Files\\nodejs\\node.exe" and params.args == ["C:\\x\\dist\\index.js"]
     assert Path(params.cwd) == tmp_path.resolve()
 
-
-# ---------- review queue: approving a proxied send records it but sends nothing (Phase 2) ----------
-
-def test_approving_a_proxied_send_does_not_send(tmp_path, monkeypatch):
-    from backend.main import app
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "api.db"))
-    with TestClient(app) as c:
-        c.headers.update({"Origin": "http://localhost:5173"})
-        r = c.post("/api/auth/signup", json={"full_name": "Proxy Test", "email": "proxy-test@example.com",
-                                             "password": "test-password-123"})
-        c.headers.update({"X-CSRF-Token": r.json()["csrf_token"]})
-        ws = db.get_user_by_email("proxy-test@example.com")["workspace_id"]
-        fwd = Forward()
-        proxy = GateProxy(fwd, POLICY, workspace_id=ws)
-        handle(proxy, "draft_email", draft_args(body="Tuesday works."))
-        review_id = handle(proxy, "send_draft", {"draftId": "r-1"}).review_id
-        item = c.get("/api/review").json()[0]
-        decided = c.post(f"/api/review/{review_id}", json={"action": "approve", "call_hash": item["call_hash"]})
-        assert decided.status_code == 200, decided.text
-        body = decided.json()
-        assert body["decision"]["rules"] == ["HUMAN_APPROVED"]  # not R11: the logged call_sha256 matches
-        assert "nothing was sent" in body["output"]
-        assert [n for n, _ in fwd.calls] == ["draft_email"]
-        row = db.get_log(body["audit_id"], ws)
-        assert row["executed"] is False and "body" not in row["args"] and row["args"]["body_preview"] == "Tuesday works."
-        assert c.get("/api/outbox").json() == []
-        assert c.get("/api/logs/verify").json()["ok"]

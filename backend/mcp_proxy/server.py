@@ -9,6 +9,7 @@ Configuration (.env or environment):
     GMAIL_OAUTH_PATH        OAuth client JSON  (outside the repo)
     GMAIL_CREDENTIALS_PATH  the server's token file (outside the repo; written and owned by the server, not encrypted)
     AGENTGATE_WORKSPACE_ID  which account's Gate Log / Review Queue to write to (default 1)
+    AGENTGATE_SELF_ADDRESS  the test Gmail's own address: an allowed recipient (kept in .env, never in git)
     AGENTGATE_TOOL_PIN      pinned tool-list hash file (default backend/mcp_proxy/pinned_tools.sha256)
     DB_PATH                 same SQLite file as the web app
 
@@ -32,7 +33,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from backend import db, gate
-from backend.gmail_tools import ARG_MODELS, EXPOSED_TOOLS
+from backend.gmail_tools import ARG_MODELS, EXPOSED_TOOLS, with_self_address
 from backend.mcp_proxy import pin
 from backend.mcp_proxy.core import GateProxy
 
@@ -104,13 +105,16 @@ async def print_tool_hash() -> int:
     return 0
 
 
+def pin_path() -> Path:
+    return Path(os.getenv("AGENTGATE_TOOL_PIN", str(pin.DEFAULT_PIN)))
+
+
 async def serve() -> int:
-    pin_path = Path(os.getenv("AGENTGATE_TOOL_PIN", str(pin.DEFAULT_PIN)))
     workspace_id = int(os.getenv("AGENTGATE_WORKSPACE_ID", "1"))
     db.init_db()
     async with AsyncExitStack() as stack:
         session, tools = await _connect(stack)
-        if problem := pin.check(tools, pin_path):
+        if problem := pin.check(tools, pin_path()):
             print(f"agentgate proxy: refusing to start: {problem}", file=sys.stderr)
             return 2
         missing = set(EXPOSED_TOOLS) - {t.name for t in tools}
@@ -124,7 +128,7 @@ async def serve() -> int:
             text = "\n".join(c.text for c in result.content if isinstance(c, types.TextContent))
             return text, bool(result.isError)
 
-        proxy = GateProxy(forward, gate.load_policy(), workspace_id=workspace_id)
+        proxy = GateProxy(forward, with_self_address(gate.load_policy()), workspace_id=workspace_id)
         server = Server("agentgate-proxy")
 
         @server.list_tools()

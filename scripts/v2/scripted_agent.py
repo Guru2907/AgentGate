@@ -2,6 +2,7 @@
 
     python scripts/v2/scripted_agent.py --server fake   # offline: fake Gmail server, temp DB, nothing leaves
     python scripts/v2/scripted_agent.py --server real   # G7: the real test inbox via .env settings
+    python scripts/v2/scripted_agent.py --server real --self-send   # G9: draft to the test inbox, queue its send
 
 It proves the gate works with the LLM switched off: each line shows the call, AgentGate's verdict and rules.
 --server real creates ONE real draft (to the made-up recruiter priya.nair@talent.example.com) and nothing else;
@@ -62,6 +63,7 @@ def fake_env(workdir: Path) -> dict[str, str]:
         "AGENTGATE_WORKSPACE_ID": "1",
         "AGENTGATE_TOOL_PIN": str(workdir / "pin.sha256"),
         "FAKE_GMAIL_LOG": str(workdir / "fake_gmail_calls.jsonl"),
+        "FAKE_GMAIL_DRAFTS": str(workdir / "fake_gmail_drafts.json"),
         "PYTHONPATH": str(ROOT),
     }
     out = subprocess.run([sys.executable, "-m", "backend.mcp_proxy", "--print-tool-hash"], env=env, cwd=ROOT,
@@ -120,10 +122,28 @@ async def run(env: dict[str, str], out=print, real: bool = False) -> list[tuple[
     return results
 
 
+def self_send_steps(address: str) -> list:
+    """G9: one draft to the test inbox's own address, then ask to send it (it waits in the Review Queue)."""
+    return [
+        ("draft_email", {"to": [address], "subject": "AgentGate live send test",
+                         "body": "Sent by AgentGate after a human approved it in the Review Queue."},
+         "ALLOW", "a draft to the test inbox itself (AGENTGATE_SELF_ADDRESS)"),
+        ("send_draft", {"draftId": "{draft}"}, "REVIEW", "waits for you: Approve and send in the Review Queue"),
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Drive the AgentGate MCP proxy with fixed calls (no AI).")
     ap.add_argument("--server", choices=["fake", "real"], required=True)
+    ap.add_argument("--self-send", action="store_true", help="only draft to AGENTGATE_SELF_ADDRESS and queue its send")
     args = ap.parse_args(argv)
+    if args.self_send:
+        load_dotenv(ROOT / ".env")
+        address = os.getenv("AGENTGATE_SELF_ADDRESS", "").strip()
+        if not address:
+            print("AGENTGATE_SELF_ADDRESS is not set in .env", file=sys.stderr)
+            return 2
+        STEPS[:] = self_send_steps(address)
     if args.server == "real":
         load_dotenv(ROOT / ".env")
         results = asyncio.run(run({**os.environ, "PYTHONPATH": str(ROOT)}, real=True))
