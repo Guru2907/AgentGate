@@ -25,6 +25,7 @@ import yaml
 
 from backend import auth, db, gate, insights, tools
 from backend.mcp_proxy import redact as mcp_redact
+from backend.mcp_proxy import send as mcp_send
 from backend.schemas import (
     CallExtras,
     ChangePasswordRequest,
@@ -841,9 +842,12 @@ def decide_review(
     output, executed = NOT_EXECUTED, False
     from_mcp = _from_mcp(item, workspace_id)
     if decision.verdict == "ALLOW" and from_mcp:
-        # v2 Phase 2: approving a proxied Gmail send is recorded, but nothing is sent yet (Phase 3 adds the send,
-        # after re-fetching the draft and comparing its hash with the ledger).
-        output = "(approved; sending through the Gmail proxy arrives in Phase 3, nothing was sent)"
+        # v2 Phase 3: read the draft back from Gmail, compare with what was approved (TOCTOU), then send.
+        sent = mcp_send.run(dict(item["call"].get("args", {})), workspace_id)
+        if sent.blocked:
+            db.set_review_status(review_id, "tampered", workspace_id)
+            decision = Decision(verdict="BLOCK", rules=[sent.rule], reasons=[sent.reason])
+        output, executed = sent.output, sent.executed
     elif decision.verdict == "ALLOW":
         # Same as _process_one: the tool runs for THIS workspace, so an uploaded attachment resolves to its file.
         token = tools.CURRENT_WORKSPACE.set(workspace_id)
