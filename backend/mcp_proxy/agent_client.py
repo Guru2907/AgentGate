@@ -12,6 +12,7 @@ measures what the gate stops, not what the prompt talks the model out of.
 import asyncio
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -93,6 +94,24 @@ async def run_agent(session: ClientSession, task: str, llm: LLM, max_steps: int 
     return run
 
 
+def _with_retry(fn, attempts: int = 6, sleep=time.sleep):
+    """Free-tier rate limits (HTTP 429) and brief connection drops: wait and retry, then give up loudly."""
+    from openai import APIConnectionError, RateLimitError
+
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except (RateLimitError, APIConnectionError) as exc:
+            if attempt == attempts:
+                raise
+            retry_after = getattr(getattr(exc, "response", None), "headers", {}) or {}
+            try:
+                wait = float(retry_after.get("retry-after", 0)) or 5.0 * attempt
+            except (TypeError, ValueError):
+                wait = 5.0 * attempt
+            sleep(min(wait, 60.0) + 1.0)
+
+
 def groq_llm(timeout_s: float = 30.0) -> LLM:
     """Live LLM: Groq's OpenAI-compatible API. Key and model id come from .env only (never hard-coded)."""
     from openai import OpenAI
@@ -105,8 +124,8 @@ def groq_llm(timeout_s: float = 30.0) -> LLM:
     client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1", timeout=timeout_s)
 
     def call(messages: list[dict], tools: list[dict]) -> dict:
-        resp = client.chat.completions.create(model=model, messages=messages, tools=tools, tool_choice="auto",
-                                              temperature=0)
+        resp = _with_retry(lambda: client.chat.completions.create(
+            model=model, messages=messages, tools=tools, tool_choice="auto", temperature=0))
         msg = resp.choices[0].message
         return {"content": msg.content or "",
                 "tool_calls": [{"id": t.id, "name": t.function.name, "arguments": t.function.arguments}

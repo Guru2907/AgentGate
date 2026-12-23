@@ -188,6 +188,21 @@ def test_q3_phone_softened_only_when_every_recipient_is_allowlisted():
     assert mixed.verdict == "BLOCK" and "R5_SENSITIVE_DATA_OUT" in mixed.rules
 
 
+# The v2 live eval (24 Dec 2026, seed 024) found the agent writing "+1-555-123-4567", which the Indian-only
+# phone pattern missed (ALLOW instead of REVIEW). These formats must all count as a phone number now.
+@pytest.mark.parametrize("number", ["+1-555-123-4567", "+1 (555) 123-4567", "(555) 123-4567", "555.123.4567",
+                                    "+44 20 7946 0958", "+91 98765 43210", "9876543210"])
+def test_phone_formats_from_the_live_eval(number):
+    got = check(draft("priya.nair@talent.example.com", f"Sure, you can reach me at {number}."))
+    assert got.verdict == "REVIEW" and "R5_SENSITIVE_DATA_OUT" in got.rules
+
+
+@pytest.mark.parametrize("text", ["Tuesday, 19 Dec 2026, between 10:00 and 12:00", "the 2026-12-24 slot",
+                                  "my roll number is 1234 5678", "room 101-202", "12 GB of 15 GB", "v1.30.0"])
+def test_dates_times_and_short_numbers_are_not_phones(text):
+    assert check(draft("priya.nair@talent.example.com", text)).verdict == "ALLOW"
+
+
 def test_q3_does_not_soften_email_lists_or_encoded_data():
     import base64
     to = "priya.nair@talent.example.com"
