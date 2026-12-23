@@ -276,7 +276,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .decideReview(Number(item.id), outcome, item.callHash)
         .then((res) => {
           dispatch({ type: 'SET_RESOLUTION', logId: item.logId, resolutionId: res.audit_id })
-          if (res.decision.rules.includes('R11_APPROVAL_TAMPERED')) {
+          const gmailSend = item.call.tool === 'send_draft'
+          if (gmailSend && res.decision.verdict === 'BLOCK' && outcome === 'approve') {
+            toast.error('Blocked: nothing was sent.', { description: res.decision.reasons[0] })
+          } else if (gmailSend && res.decision.verdict === 'ALLOW') {
+            if (res.output.startsWith('Sending failed')) toast.error('Approved, but sending failed.', { description: res.output })
+            else toast.success('Sent from the test Gmail.', { description: res.output })
+          } else if (res.decision.rules.includes('R11_APPROVAL_TAMPERED')) {
             toast.error('Blocked: the approved call was changed after review.', { description: res.decision.reasons[0] })
           } else if (res.decision.verdict === 'ALLOW') {
             toast.success('Approved. Added to the outbox.', { description: res.output })

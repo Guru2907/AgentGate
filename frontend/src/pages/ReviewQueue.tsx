@@ -140,8 +140,12 @@ interface ReviewCardProps {
   onDecide: (outcome: ReviewOutcome) => void
 }
 
+const list = (value: unknown) => (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
+
 function ReviewCard({ item, index, decorated, leaving, onDecide }: ReviewCardProps) {
   const { args } = item.call
+  // v2: a send through the Gmail proxy carries the draft's content from AgentGate's ledger.
+  const gmailSend = item.call.tool === 'send_draft'
 
   return (
     <Card
@@ -161,14 +165,37 @@ function ReviewCard({ item, index, decorated, leaving, onDecide }: ReviewCardPro
 
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <FieldList
-            fields={[
-              { label: 'To', value: String(args.to ?? ''), mono: true },
-              { label: 'Subject', value: String(args.subject ?? '') },
-              { label: 'Attachment', value: String(args.attachment ?? ''), mono: true },
-              { label: 'Task', value: taskLabel(item.task) },
-            ]}
-          />
+          {gmailSend ? (
+            <>
+              <FieldList
+                fields={[
+                  { label: 'To', value: list(args.to), mono: true },
+                  ...(list(args.cc) ? [{ label: 'Cc', value: list(args.cc), mono: true }] : []),
+                  { label: 'Subject', value: String(args.subject ?? '') },
+                  ...(list(args.attachments) ? [{ label: 'Attachments', value: list(args.attachments), mono: true }] : []),
+                  { label: 'Task', value: taskLabel(item.task) },
+                ]}
+              />
+              <div className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-compact">Gmail draft (what will be sent)</span>
+                <p className="bg-muted/50 max-h-48 overflow-auto rounded-md border p-3 text-sm whitespace-pre-wrap break-words">
+                  {String(args.body ?? '')}
+                </p>
+                <span className="text-muted-foreground text-compact">
+                  Before sending, AgentGate reads the draft back from Gmail. If it changed, nothing is sent.
+                </span>
+              </div>
+            </>
+          ) : (
+            <FieldList
+              fields={[
+                { label: 'To', value: String(args.to ?? ''), mono: true },
+                { label: 'Subject', value: String(args.subject ?? '') },
+                { label: 'Attachment', value: String(args.attachment ?? ''), mono: true },
+                { label: 'Task', value: taskLabel(item.task) },
+              ]}
+            />
+          )}
           <p className="text-sm">
             <span className="font-mono text-compact font-semibold break-all">{item.rule} (review):</span>{' '}
             <span className="text-foreground/80">{item.reason}</span>
@@ -181,7 +208,7 @@ function ReviewCard({ item, index, decorated, leaving, onDecide }: ReviewCardPro
           </Button>
           <Button className="flex-1 sm:flex-none" disabled={leaving} onClick={() => onDecide('approve')}>
             <Check aria-hidden />
-            Approve
+            {gmailSend ? 'Approve and send' : 'Approve'}
           </Button>
         </div>
       </div>
