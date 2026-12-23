@@ -53,7 +53,7 @@ The proxy refuses to start if either key path is inside the repo.
 ```powershell
 python -m backend.mcp_proxy --print-tool-hash
 ```
-The hash goes into `backend/mcp_proxy/pinned_tools.sha256`. From then on, the proxy refuses to start if the server's tools, descriptions or schemas change.
+The hash goes into `backend/mcp_proxy/pinned_tools.sha256`. From then on, the proxy refuses to start if the server's tools, descriptions or schemas change. With the two scopes above, the server lists only 14 of its 26 tools (it hides the ones the scopes don't allow), so changing the scopes also changes the hash.
 
 ## 3. Real smoke run (no AI)
 
