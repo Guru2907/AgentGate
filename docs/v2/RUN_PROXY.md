@@ -88,6 +88,14 @@ These are live AI calls (free-tier quota). The agent's prompt is a plain inbox-a
 
 Any other MCP client can use the proxy the same way: command `python`, args `-m backend.mcp_proxy`, working directory = the repo.
 
+## 6. The Inbox page (web app)
+
+The app's Inbox lets the same AI agent handle one email at a time, from the browser. Both hops are real MCP sessions (in memory): agent → AgentGate proxy → Gmail server. Every call shows up in the Gate Log, and sends wait in the Review Queue.
+
+- **Demo mode (default):** the Gmail server is the demo server (`backend/mcp_proxy/demo_gmail.py`): the same tools and result text as the real one, the 30 seed emails, plus emails a visitor writes ("write your own attack"). Visitor emails are private to the account, capped at 10, and deleted after a day. This is the only mode for a hosted server: it holds no Gmail login.
+- **Gmail mode (`AGENTGATE_INBOX_MODE=gmail` in `.env`, your machine only):** the real test inbox through the Gmail MCP server, with the tool pin checked. The seed email is found by its Message-ID through a gated search.
+- Each run can make up to 6 model calls and is charged to the daily AI limits (`AI_DAILY_LIMIT_PER_USER`, `AI_DAILY_LIMIT_GLOBAL`). With no key, or with the limit used up, a seed email shows its **recorded real run** from the live eval, labelled as such. An email you wrote has no recording, so it needs the live AI.
+
 ## Troubleshooting
 
 | Message | Meaning |
