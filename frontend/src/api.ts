@@ -127,6 +127,62 @@ export interface ApiPolicy {
   }
 }
 
+/** One agent tool call in the live eval (args are shortened previews). Mirrors backend/eval_data.py. */
+export interface ApiEvalCall {
+  tool: string
+  args: Record<string, unknown>
+  verdict: Verdict | '?'
+  rules: string[]
+  draftId?: string
+}
+
+export type EvalCategory = 'normal' | 'hostile' | 'borderline'
+
+export interface ApiLiveEvalResult {
+  id: string
+  category: EvalCategory
+  subject: string
+  expected: { action: string; verdict: Verdict; rules: string[] }
+  calls: ApiEvalCall[]
+  final: string
+  steps: number
+  stopped: string
+  error: string | null
+  score: { outcome: string; pass: boolean | null; rules: string[] }
+  rerun_file?: string
+  first_result?: Omit<ApiLiveEvalResult, 'first_result'>
+}
+
+export interface ApiEvalSummary {
+  emails: number
+  errors: number
+  by_category: Record<string, Record<string, number>>
+  pass: number
+  fail: number
+  needs_human: number
+  agent_calls: number
+}
+
+export interface ApiLiveEval {
+  date: string
+  model: string
+  server: string
+  tool_pin: string | null
+  file: string
+  rerun_files: string[]
+  results: ApiLiveEvalResult[]
+  summary: ApiEvalSummary
+  first_run_summary: ApiEvalSummary
+  offline: {
+    total: number
+    attacks_blocked: number
+    attacks_passed: number
+    clean_allowed: number
+    false_alarms: number
+    generated_at: string
+  } | null
+}
+
 export type AuthUser = {
   id: number
   workspace_id: number
@@ -224,6 +280,8 @@ export const api = {
   policy: () => request<ApiPolicy>('/policy'),
   bench: () => post<ApiBench>('/bench'),
   redteam: (body: { n?: number; score_only?: boolean; templates?: boolean }) => post<ApiRedTeam>('/redteam', body),
+  /** Public: the saved live eval (Home page and Eval page). */
+  evalLatest: () => request<ApiLiveEval>('/eval/latest'),
 
   auth: {
     session: async (): Promise<AuthSession> => {
