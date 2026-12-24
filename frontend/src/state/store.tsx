@@ -282,6 +282,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           } else if (gmailSend && res.decision.verdict === 'ALLOW') {
             if (res.output.startsWith('Sending failed')) toast.error('Approved, but sending failed.', { description: res.output })
             else toast.success('Sent from the test Gmail.', { description: res.output })
+          } else if (res.decision.rules.includes('APPROVAL_RECHECK')) {
+            toast.error('Blocked: the rules changed since this was queued. Nothing ran.', { description: res.decision.reasons[0] })
           } else if (res.decision.rules.includes('R11_APPROVAL_TAMPERED')) {
             toast.error('Blocked: the approved call was changed after review.', { description: res.decision.reasons[0] })
           } else if (res.decision.verdict === 'ALLOW') {

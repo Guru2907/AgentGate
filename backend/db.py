@@ -474,6 +474,7 @@ def get_review_resolution(audit_id: int, workspace_id: int = 1) -> LogEntry | No
             "denied": "HUMAN_DENIED",
             "expired": "REVIEW_TIMEOUT",
             "tampered": "R11_APPROVAL_TAMPERED",
+            "blocked": "APPROVAL_RECHECK",
         }.get(review["status"])
         if expected_rule is None:
             return None
@@ -489,10 +490,41 @@ def get_review_resolution(audit_id: int, workspace_id: int = 1) -> LogEntry | No
                 _canonical(call.get("args", {})),
             ),
         ).fetchall()
+        if not rows:  # v2: rows about proxied Gmail calls store a redacted copy; match on the full call's hash
+            rows = [
+                row
+                for row in conn.execute(
+                    "SELECT * FROM audit_log WHERE workspace_id = ? AND id > ? AND task = ? AND doc = ?"
+                    " AND tool = ? AND source IN ('review', 'timeout') ORDER BY id",
+                    (workspace_id, audit_id, review["task"], review["doc"], call.get("tool", "?")),
+                ).fetchall()
+                if json.loads(row["args_json"]).get("call_sha256") == review["call_hash"]
+            ]
     for row in rows:
         if expected_rule in json.loads(row["rules_json"]):
             return _log_entry(row)
     return None
+
+
+def review_origin(row: LogEntry, workspace_id: int = 1) -> LogEntry | None:
+    """For a human or timeout decision row, the audit row that sent the call to review in the first place."""
+    if row.source not in {"review", "timeout"}:
+        return None
+    wanted = row.args.get("call_sha256") if isinstance(row.args, dict) else None
+    if wanted is None:
+        wanted = call_hash(row.task, {"tool": row.tool, "args": row.args})
+    with closing(_connect()) as conn:
+        review = conn.execute(
+            "SELECT audit_id FROM review_queue WHERE workspace_id = ? AND task = ? AND call_hash = ? AND audit_id < ?"
+            " ORDER BY id DESC LIMIT 1",
+            (workspace_id, row.task, wanted, row.id),
+        ).fetchone()
+        if review is None:
+            return None
+        origin = conn.execute(
+            "SELECT * FROM audit_log WHERE id = ? AND workspace_id = ?", (review["audit_id"], workspace_id)
+        ).fetchone()
+    return _log_entry(origin) if origin else None
 
 
 def verify_chain(workspace_id: int = 1) -> dict:

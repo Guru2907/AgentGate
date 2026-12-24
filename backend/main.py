@@ -23,7 +23,8 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 import yaml
 
-from backend import auth, db, gate, insights, tools
+from backend import auth, db, explain_text, gate, insights, tools
+from backend.gmail_tools import with_self_address
 from backend.mcp_proxy import redact as mcp_redact
 from backend.mcp_proxy import send as mcp_send
 from backend.schemas import (
@@ -678,6 +679,26 @@ def verify_logs(session: dict = Depends(auth.require_user)) -> dict:
     return db.verify_chain(session["workspace_id"])
 
 
+def _context_from_steps(run_steps: list, before_id: int, policy: dict) -> gate.RunContext | None:
+    """Rebuild a run's history (for R9/R10) from the audit rows recorded before `before_id` in the same run."""
+    prior_steps = sorted(
+        (step for step in run_steps if step.id < before_id and step.source in {"run", "inject", "email"}),
+        key=lambda step: step.id,
+    )
+    if not prior_steps:
+        return None
+    context = gate.RunContext()
+    for step in prior_steps:
+        prior_call = {"tool": step.tool, "args": step.args}
+        try:
+            prior_call = ToolCall.model_validate(prior_call)
+        except ValidationError:
+            pass
+        prior_decision = Decision(verdict=step.verdict, rules=step.rules, reasons=step.reasons)
+        context.record(prior_call, prior_decision, "", policy)
+    return context
+
+
 @app.get("/api/logs/{log_id}/explain")
 def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict:
     workspace_id = session["workspace_id"]
@@ -688,24 +709,21 @@ def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict
     # Re-judge with the policy the run had: a real document's run may also attach that document (run_policy).
     real_doc = row.source != "inject" and not row.doc.startswith("(")
     policy = run_policy(workspace_id, row.doc) if real_doc else workspace_policy(workspace_id)
-    context = None
-    prior_steps = sorted(
-        (step for step in run_steps if step.id < row.id and step.source in {"run", "inject", "email"}),
-        key=lambda step: step.id,
-    )
-    if prior_steps:
-        context = gate.RunContext()
-        for step in prior_steps:
-            prior_call = {"tool": step.tool, "args": step.args}
-            try:
-                prior_call = ToolCall.model_validate(prior_call)
-            except ValidationError:
-                pass
-            prior_decision = Decision(verdict=step.verdict, rules=step.rules, reasons=step.reasons)
-            context.record(prior_call, prior_decision, "", policy)
+    context = _context_from_steps(run_steps, row.id, policy)
 
     call = {"tool": row.tool, "args": row.args}
-    if "POLICY_CHANGE" in row.rules:
+    redacted = isinstance(row.args, dict) and "call_sha256" in row.args  # a proxied Gmail row (decision Q1)
+    origin = db.review_origin(row, workspace_id)
+    if redacted:
+        # Re-running the rules on a preview + hashes would report false problems (R1/R2/R6 on an R11 row).
+        hits: dict[str, tuple[str, str]] = {}
+        if origin is not None:
+            for rule, reason in zip(origin.rules, origin.reasons):
+                hits[rule] = ("review" if origin.verdict == "REVIEW" else "failed", reason)
+        for rule, reason in zip(row.rules, row.reasons):
+            hits[rule] = ("review" if row.verdict == "REVIEW" else "failed", reason)
+        checks = gate.explain_stored(hits)
+    elif "POLICY_CHANGE" in row.rules:
         checks = [
             {
                 "rule": rule,
@@ -742,6 +760,10 @@ def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict
     guide_keys.update(rule for rule in row.rules if rule in RULE_GUIDE)
     return {
         "row": row.model_dump(),
+        "summary": explain_text.summary(
+            row.tool, row.args, row.verdict, row.rules, row.reasons, row.executed, RULE_GUIDE,
+            origin.rules if origin else None, origin.reasons if origin else None,
+        ),
         "checks": checks,
         "run_steps": [step.model_dump() for step in run_steps],
         "hidden_text": hidden_text,
@@ -813,6 +835,27 @@ def _approval_tampered(item: dict, seen_hash: str | None, workspace_id: int) -> 
     return None
 
 
+APPROVAL_RECHECK = "APPROVAL_RECHECK"
+
+
+def _recheck_on_approval(item: dict, call, workspace_id: int) -> Decision | None:
+    """Run the whole gate again on the approved call, with the policy as it is NOW. A BLOCK wins over the approval.
+
+    A human approval only clears REVIEW. If the policy changed after the call was queued (a company domain removed,
+    a tool denied), the call is blocked. v1 runs rebuild their run history so R9/R10 still apply; proxied Gmail calls
+    were judged with their full session history when queued, and their log keeps no email text to rebuild it from.
+    """
+    if _from_mcp(item, workspace_id):
+        policy, context = with_self_address(POLICY), None
+    else:
+        real_doc = item["doc"] != INJECT_DOC and not item["doc"].startswith("(")
+        policy = run_policy(workspace_id, item["doc"]) if real_doc else workspace_policy(workspace_id)
+        _, run_steps = db.get_related_logs(item["audit_id"], workspace_id)
+        context = _context_from_steps(run_steps, item["audit_id"], policy)
+    decision = gate.check(call, item["task"], policy, context)
+    return decision if decision.verdict == "BLOCK" else None
+
+
 @app.post("/api/review/{review_id}")
 def decide_review(
     review_id: int,
@@ -834,6 +877,11 @@ def decide_review(
     elif problem := _approval_tampered(item, body.call_hash, workspace_id):
         db.set_review_status(review_id, "tampered", workspace_id)
         decision = Decision(verdict="BLOCK", rules=["R11_APPROVAL_TAMPERED"], reasons=[problem])
+    elif recheck := _recheck_on_approval(item, call, workspace_id):
+        db.set_review_status(review_id, "blocked", workspace_id)
+        decision = Decision(verdict="BLOCK", rules=[*recheck.rules, APPROVAL_RECHECK],
+                            reasons=[*recheck.reasons, f"review #{review_id} was approved, but the policy changed since "
+                                     "it was queued and the gate now blocks this call"])
     else:
         db.set_review_status(review_id, "approved", workspace_id)
         decision = Decision(verdict="ALLOW", rules=["HUMAN_APPROVED"],
