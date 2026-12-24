@@ -485,6 +485,27 @@ def explain(
     return checks
 
 
+
+STORED_NOTE = "Checked when the call was made. The email text is kept only as a hash, so it is not re-checked here."
+
+
+def explain_stored(hits: dict[str, tuple[str, str]]) -> list[dict[str, str]]:
+    """Describe every rule from a decision that was already made, without re-running any check.
+
+    Used for proxied Gmail rows: their log keeps only a preview and hashes of the email, so re-running the rules
+    on that copy would report false problems. `hits` maps a rule id to (status, detail) for the rules that fired.
+    """
+    checks: list[dict[str, str]] = []
+    for rule in RULE_ORDER:
+        if rule in hits:
+            status, detail = hits[rule]
+        elif rule == "R11_APPROVAL_TAMPERED":
+            status, detail = "not_applicable", "There was no approval check for this row."
+        else:
+            status, detail = "passed", STORED_NOTE
+        checks.append({"rule": rule, "status": status, "detail": detail})
+    return checks
+
 # Read-only helpers reused by insights.py (egress preview); they expose the detectors above, no rule logic.
 def matches_sensitive(path: str, patterns: list[str]) -> bool:
     return _matches(_norm_path(path), patterns)
