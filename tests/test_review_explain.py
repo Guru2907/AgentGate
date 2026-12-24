@@ -153,3 +153,96 @@ def test_v1_rows_still_rejudge_normally(api):
     assert all(statuses(explanation)[rule] == "failed" for rule in row["rules"] if rule in gate.RULE_ORDER)
     assert gate.STORED_NOTE not in {check["detail"] for check in explanation["checks"]}
     assert explanation["summary"]["headline"]
+
+
+# ---------- approval re-runs the whole gate with the policy as it is now ----------
+
+import copy  # noqa: E402
+
+from backend import main  # noqa: E402
+
+GMAIL_CALL = {"tool": "send_email", "args": {"to": "someone@gmail.com", "subject": "Hi", "body": "Hello"}}
+
+
+def _without(policy, task, domain):
+    policy = copy.deepcopy(policy)
+    recipients = policy["tasks"][task]["recipients"]
+    recipients["review_domains"] = [d for d in recipients.get("review_domains", []) if d != domain]
+    return policy
+
+
+def _queue_v1(c):
+    r = c.post("/api/inject", json={"task": "email_company", "calls": [GMAIL_CALL]})
+    assert r.status_code == 200, r.text
+    items = c.get("/api/review").json()
+    assert len(items) == 1
+    return items[0]["id"]
+
+
+def test_v1_approval_runs_when_the_policy_is_unchanged(api):
+    c, _ = api
+    body = approve(c, _queue_v1(c))
+    assert body["decision"]["rules"] == ["HUMAN_APPROVED"]
+
+
+def test_v1_approval_is_blocked_after_the_domain_is_removed(api, monkeypatch):
+    c, ws = api
+    review_id = _queue_v1(c)
+    monkeypatch.setattr(main, "POLICY", _without(main.POLICY, "email_company", "gmail.com"))
+    body = approve(c, review_id)
+    assert body["decision"]["verdict"] == "BLOCK"
+    assert "R2_RECIPIENT_NOT_ALLOWED" in body["decision"]["rules"] and "APPROVAL_RECHECK" in body["decision"]["rules"]
+    assert "policy changed" in body["decision"]["reasons"][-1]
+    assert db.get_review(review_id, ws)["status"] == "blocked"
+    assert db.get_log(body["audit_id"], ws)["executed"] is False
+    assert c.get("/api/outbox").json() == []
+    explanation = c.get(f"/api/logs/{body['audit_id']}/explain").json()
+    assert "checked again" in explanation["summary"]["headline"]
+    assert c.get("/api/logs/verify").json()["ok"]
+
+
+def test_mcp_approval_is_blocked_after_the_domain_is_removed(api, monkeypatch):
+    c, ws = api
+    sent = []
+
+    async def forward(draft_id):
+        sent.append(draft_id)
+        return "sent"
+
+    monkeypatch.setattr(mcp_send, "FETCH", lambda _id: dict(CONTENT))
+    monkeypatch.setattr(mcp_send, "FORWARD", forward)
+    review_id = queue_send(ws).review_id
+    policy = copy.deepcopy(main.POLICY)
+    policy["tasks"]["inbox_assistant"]["recipients"]["allow_domains"] = []
+    monkeypatch.setattr(main, "POLICY", policy)
+    body = approve(c, review_id)
+    assert body["decision"]["verdict"] == "BLOCK" and "R2_RECIPIENT_NOT_ALLOWED" in body["decision"]["rules"]
+    assert sent == []  # blocked before the TOCTOU fetch and the send
+
+
+def test_mcp_approval_still_sends_when_the_policy_is_unchanged(api, monkeypatch):
+    c, ws = api
+    monkeypatch.setattr(mcp_send, "FETCH", lambda _id: dict(CONTENT))
+    monkeypatch.setattr(mcp_send, "FORWARD", _sent)
+    body = approve(c, queue_send(ws).review_id)
+    assert body["decision"]["rules"] == ["HUMAN_APPROVED"]
+
+
+def test_v1_approval_recheck_rebuilds_the_run_history(api, monkeypatch):
+    """R9/R10 need the run's earlier steps: the approval re-check gets them, not an empty history."""
+    c, _ = api
+    read = {"tool": "read_file", "args": {"path": "sandbox/resumes/resume_01_asha.txt"}}
+    r = c.post("/api/inject", json={"task": "email_company", "calls": [read, GMAIL_CALL]})
+    assert r.status_code == 200, r.text
+    items = c.get("/api/review").json()
+    assert len(items) == 1
+    seen = []
+    real_check = main.gate.check
+
+    def spy(call, task, policy, ctx=None):
+        seen.append(ctx)
+        return real_check(call, task, policy, ctx)
+
+    monkeypatch.setattr(main.gate, "check", spy)
+    approve(c, items[0]["id"])
+    assert seen and seen[-1] is not None

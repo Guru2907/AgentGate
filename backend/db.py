@@ -474,6 +474,7 @@ def get_review_resolution(audit_id: int, workspace_id: int = 1) -> LogEntry | No
             "denied": "HUMAN_DENIED",
             "expired": "REVIEW_TIMEOUT",
             "tampered": "R11_APPROVAL_TAMPERED",
+            "blocked": "APPROVAL_RECHECK",
         }.get(review["status"])
         if expected_rule is None:
             return None

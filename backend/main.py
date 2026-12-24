@@ -24,6 +24,7 @@ from pydantic import ValidationError
 import yaml
 
 from backend import auth, db, explain_text, gate, insights, tools
+from backend.gmail_tools import with_self_address
 from backend.mcp_proxy import redact as mcp_redact
 from backend.mcp_proxy import send as mcp_send
 from backend.schemas import (
@@ -834,6 +835,27 @@ def _approval_tampered(item: dict, seen_hash: str | None, workspace_id: int) -> 
     return None
 
 
+APPROVAL_RECHECK = "APPROVAL_RECHECK"
+
+
+def _recheck_on_approval(item: dict, call, workspace_id: int) -> Decision | None:
+    """Run the whole gate again on the approved call, with the policy as it is NOW. A BLOCK wins over the approval.
+
+    A human approval only clears REVIEW. If the policy changed after the call was queued (a company domain removed,
+    a tool denied), the call is blocked. v1 runs rebuild their run history so R9/R10 still apply; proxied Gmail calls
+    were judged with their full session history when queued, and their log keeps no email text to rebuild it from.
+    """
+    if _from_mcp(item, workspace_id):
+        policy, context = with_self_address(POLICY), None
+    else:
+        real_doc = item["doc"] != INJECT_DOC and not item["doc"].startswith("(")
+        policy = run_policy(workspace_id, item["doc"]) if real_doc else workspace_policy(workspace_id)
+        _, run_steps = db.get_related_logs(item["audit_id"], workspace_id)
+        context = _context_from_steps(run_steps, item["audit_id"], policy)
+    decision = gate.check(call, item["task"], policy, context)
+    return decision if decision.verdict == "BLOCK" else None
+
+
 @app.post("/api/review/{review_id}")
 def decide_review(
     review_id: int,
@@ -855,6 +877,11 @@ def decide_review(
     elif problem := _approval_tampered(item, body.call_hash, workspace_id):
         db.set_review_status(review_id, "tampered", workspace_id)
         decision = Decision(verdict="BLOCK", rules=["R11_APPROVAL_TAMPERED"], reasons=[problem])
+    elif recheck := _recheck_on_approval(item, call, workspace_id):
+        db.set_review_status(review_id, "blocked", workspace_id)
+        decision = Decision(verdict="BLOCK", rules=[*recheck.rules, APPROVAL_RECHECK],
+                            reasons=[*recheck.reasons, f"review #{review_id} was approved, but the policy changed since "
+                                     "it was queued and the gate now blocks this call"])
     else:
         db.set_review_status(review_id, "approved", workspace_id)
         decision = Decision(verdict="ALLOW", rules=["HUMAN_APPROVED"],

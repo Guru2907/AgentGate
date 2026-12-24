@@ -6,7 +6,7 @@ verdict, rules, reasons, executed) and the rule guide, so it never claims more t
 
 from __future__ import annotations
 
-DECISION_RULES = {"HUMAN_APPROVED", "HUMAN_DENIED", "REVIEW_TIMEOUT"}
+DECISION_RULES = {"HUMAN_APPROVED", "HUMAN_DENIED", "REVIEW_TIMEOUT", "APPROVAL_RECHECK"}
 SEND_TOOLS = {"send_draft", "send_email"}
 
 
@@ -42,6 +42,8 @@ def headline(verdict: str, rules: list[str]) -> str:
     """One sentence: what AgentGate decided."""
     if "R11_APPROVAL_TAMPERED" in rules:
         return "AgentGate blocked this because the action changed after it was sent for review."
+    if "APPROVAL_RECHECK" in rules:
+        return "A person approved this, but AgentGate checked again and blocked it because the rules changed."
     if "HUMAN_APPROVED" in rules:
         return "A person approved this, so AgentGate let it go ahead."
     if "HUMAN_DENIED" in rules:
