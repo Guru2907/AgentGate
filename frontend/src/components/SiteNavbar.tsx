@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { ChevronDown, LogOut, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BrandMark } from '@/components/BrandMark'
 import { SITE_PAGES, pageOfPath, pathOf } from '@/components/sitePages'
@@ -86,31 +95,40 @@ export function SiteNavbar() {
           })}
 
           {user ? (
-            <>
-              <Button
-                variant={page === 'account' ? 'secondary' : 'ghost'}
-                className="hidden sm:inline-flex"
-                onClick={() => navigate(pathOf('account'))}
-              >
-                {user.full_name.split(' ')[0]}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="hidden sm:inline-flex"
-                onClick={async () => {
-                  try {
-                    navigate('/') // leave the protected page first, or its guard redirects to Sign in
-                    await logout()
-                    toast.success('Signed out.')
-                  } catch {
-                    toast.error('Could not sign out. Check your connection and try again.')
-                  }
-                }}
-              >
-                Sign out
-              </Button>
-            </>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant={page === 'account' ? 'secondary' : 'ghost'} aria-label={`Account menu for ${user.full_name}`} className="gap-2 px-2 sm:px-3">
+                  <span aria-hidden className="bg-primary/15 text-primary flex size-6 items-center justify-center rounded-full text-xs font-semibold">
+                    {user.full_name.trim().charAt(0).toUpperCase() || '?'}
+                  </span>
+                  <span className="hidden max-w-32 truncate sm:inline">{user.full_name.split(' ')[0]}</span>
+                  <ChevronDown aria-hidden className="text-muted-foreground hidden sm:block" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="flex flex-col gap-0.5">
+                  <span className="truncate">{user.full_name}</span>
+                  <span className="text-muted-foreground truncate text-xs font-normal">{user.email}</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => navigate(pathOf('account'))}>
+                  <UserRound aria-hidden /> Account
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={async () => {
+                    try {
+                      navigate('/') // leave the protected page first, or its guard redirects to Sign in
+                      await logout()
+                      toast.success('Signed out.')
+                    } catch {
+                      toast.error('Could not sign out. Check your connection and try again.')
+                    }
+                  }}
+                >
+                  <LogOut aria-hidden /> Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
             <>
               <Button variant="ghost" className="hidden sm:inline-flex" onClick={() => navigate(pathOf('login'))}>
