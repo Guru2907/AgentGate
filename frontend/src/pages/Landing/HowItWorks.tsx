@@ -1,19 +1,16 @@
 import type { CSSProperties } from 'react'
-import { ArrowDown, ArrowRight, Bot, FileText, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowRight, Bot, Inbox, Mail, type LucideIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { GateGlyph } from '@/components/GateGlyph'
+import { HOW_IT_WORKS } from '@/content/home'
 import { useInView } from '@/lib/useInView'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth'
 
-const STEPS: { title: string; text: string; icon: LucideIcon | null }[] = [
-  { title: 'Document', text: 'A resume or notice may hide instructions the AI reads.', icon: FileText },
-  { title: 'AI agent', text: 'The AI can only propose an action. It cannot run one.', icon: Bot },
-  { title: 'Gate', text: 'Plain rules decide every proposed action, every time.', icon: null },
-  { title: 'Tool', text: 'Only approved actions run, in a sandbox.', icon: Wrench },
-]
+const ICONS: (LucideIcon | null)[] = [Mail, Bot, null, Inbox]
+const STEPS = HOW_IT_WORKS.map((step, i) => ({ ...step, icon: ICONS[i] }))
 
 export function HowItWorks({ onOpenWorkspace }: { onOpenWorkspace: () => void }) {
   const [ref, inView] = useInView<HTMLElement>()
@@ -69,7 +66,7 @@ export function HowItWorks({ onOpenWorkspace }: { onOpenWorkspace: () => void })
           <ArrowRight aria-hidden />
         </Button>
         <p className="text-muted-foreground text-xs">
-          {signedIn ? 'Every tool is sandboxed. No real email is ever sent.' : 'Sign in to run tasks in your isolated workspace.'}
+          {signedIn ? 'The demo inbox is yours alone. Nothing is sent to a real mailbox.' : 'Sign in to get your own demo inbox.'}
         </p>
       </div>
     </section>
