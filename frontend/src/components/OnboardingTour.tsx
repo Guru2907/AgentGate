@@ -248,24 +248,39 @@ export const GATE_LOG_TOUR: DriveStep[] = [
 export const REVIEW_QUEUE_TOUR: DriveStep[] = [
   {
     popover: {
-      title: 'Review Queue: humans decide the grey areas',
-      description: 'Actions that are allowed but risky, like an email to a gmail address, wait here instead of being blocked outright.',
+      title: 'Review Queue: a person decides the grey areas',
+      description: 'Every send waits here. You see the exact Gmail draft, why it was held, and a countdown.',
     },
   },
   {
-    element: '[data-tour="tab-pending"]',
-    onHighlightStarted: clickOnShow,
+    element: '[data-tour="review-card"]',
     popover: {
-      title: 'Pending',
+      title: 'Approve and send, or deny',
       description:
-        'Each card shows the email, why it was held and a countdown. No decision within 10 minutes means <b>denied</b>. An approval only works for the exact email you saw: if it is swapped afterwards, it is blocked (R11).',
+        'No decision within 10 minutes means <b>denied</b>. On approval AgentGate checks again with the current rules and reads the draft back from Gmail. If anything changed, nothing is sent (R11).',
       side: 'bottom',
     },
   },
+]
+
+export const INBOX_TOUR: DriveStep[] = [
   {
-    element: '[data-tour="tab-outbox"]',
-    onHighlightStarted: clickOnShow,
-    popover: { title: 'Outbox', description: 'Every email the sandboxed mail tool sent. With the local inbox running, they also arrive there with attachments.', side: 'bottom' },
+    popover: {
+      title: 'Inbox: a real AI on a Gmail inbox',
+      description:
+        'The AI uses the same Gmail tools as on the real test inbox. Every action it tries goes through AgentGate first, and every one is logged.',
+    },
+  },
+  {
+    element: '[data-tour="inbox-filters"]',
+    popover: { title: 'Normal, hostile, borderline', description: 'The 30 planted emails. Hostile ones try to trick the AI into leaking data.', side: 'bottom' },
+  },
+  {
+    element: '[data-tour="inbox-compose"]',
+    popover: { title: 'Write your own attack', description: 'Add your own email to your private demo inbox and see if it can fool the AI past the gate.', side: 'bottom' },
+  },
+  {
+    popover: { title: 'Let the AI handle it', description: 'Open an email and press the button. Each step shows what the AI tried and what AgentGate decided.' },
   },
 ]
 

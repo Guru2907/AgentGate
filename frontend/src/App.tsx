@@ -10,11 +10,11 @@ import { pageOfPath, pathFromLegacyHash, pathOf, postLoginPage, PROTECTED_PAGES,
 import { Account } from '@/pages/Account'
 import { AttackBench } from '@/pages/AttackBench'
 import { GateLog } from '@/pages/GateLog'
+import { Inbox } from '@/pages/Inbox'
 import { Home } from '@/pages/Home'
 import { Login } from '@/pages/Login'
 import { ResetPassword } from '@/pages/ResetPassword'
 import { ReviewQueue } from '@/pages/ReviewQueue'
-import { RunTask } from '@/pages/RunTask'
 import { Signup } from '@/pages/Signup'
 import { AuthProvider, useAuth } from '@/state/auth'
 import { StoreProvider } from '@/state/store'
@@ -35,7 +35,7 @@ function LandingLayout() {
     <div className="app-atmosphere min-h-screen">
       <SiteNavbar />
       <Home
-        onOpenWorkspace={() => go(user ? 'run-task' : 'signup')}
+        onOpenWorkspace={() => go(user ? 'inbox' : 'signup')}
         onSignIn={() => go('login')}
         onSignUp={() => go('signup')}
       />
@@ -87,11 +87,11 @@ function AuthLayout({ children }: { children: ReactNode }) {
   )
 }
 
-function RunTaskRoute() {
+function InboxRoute() {
   const navigate = useNavigate()
   return (
-    <RunTask
-      onOpenReviewQueue={() => navigate(pathOf('review-queue'))}
+    <Inbox
+      onOpenReview={() => navigate(pathOf('review-queue'))}
       onOpenLog={(id) => navigate(pathOf('gate-log'), { state: { logId: id } })}
     />
   )
@@ -104,7 +104,7 @@ function GateLogRoute() {
 
 function ReviewQueueRoute() {
   const navigate = useNavigate()
-  return <ReviewQueue onRunTask={() => navigate(pathOf('run-task'))} />
+  return <ReviewQueue onOpenInbox={() => navigate(pathOf('inbox'))} />
 }
 
 function LoginRoute() {
@@ -141,8 +141,10 @@ export default function App() {
               <Route path="/login" element={<AuthLayout><LoginRoute /></AuthLayout>} />
               <Route path="/signup" element={<AuthLayout><SignupRoute /></AuthLayout>} />
               <Route path="/reset-password" element={<AuthLayout><ResetPasswordRoute /></AuthLayout>} />
-              <Route path="/app" element={<Navigate to={pathOf('run-task')} replace />} />
-              <Route path="/app/run" element={<RequireAuth><RunTaskRoute /></RequireAuth>} />
+              <Route path="/app" element={<Navigate to={pathOf('inbox')} replace />} />
+              <Route path="/app/inbox" element={<RequireAuth><InboxRoute /></RequireAuth>} />
+              {/* Run Task became the Inbox in v2. */}
+              <Route path="/app/run" element={<Navigate to={pathOf('inbox')} replace />} />
               <Route path="/app/log" element={<RequireAuth><GateLogRoute /></RequireAuth>} />
               <Route path="/app/review" element={<RequireAuth><ReviewQueueRoute /></RequireAuth>} />
               <Route path="/app/bench" element={<RequireAuth><AttackBench /></RequireAuth>} />

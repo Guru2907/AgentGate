@@ -44,7 +44,7 @@ export function Signup({ onNavigate }: SignupProps) {
         password: parsed.data.password,
       })
       setUser(result.user)
-      onNavigate('run-task')
+      onNavigate('inbox')
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : 'Could not create account. Try again.')
     } finally {

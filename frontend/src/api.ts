@@ -75,6 +75,74 @@ export interface ApiLogExplanation {
   guide: Record<string, ApiRuleGuideEntry>
   egress: { recipient: string | null; attachment: string | null; detected: string[] } | null
   resolution: LogEntry | null
+  /** Plain-language summary for people who don't read rule ids (backend explain_text.summary). */
+  summary?: ApiLogSummary
+}
+
+export interface ApiWhyItem {
+  rule: string
+  title: string
+  text: string
+  detail: string
+}
+
+export interface ApiLogSummary {
+  headline: string
+  ai_tried: string
+  why: ApiWhyItem[]
+  why_review: ApiWhyItem[]
+  outcome: string
+}
+
+// --- v2 Inbox (backend/inbox.py) ---
+export type InboxMode = 'demo' | 'gmail'
+
+export interface ApiInboxEmail {
+  id: string
+  from: string
+  subject: string
+  date: string
+  snippet: string
+  category: EvalCategory | 'yours'
+  yours: boolean
+}
+
+export interface ApiInbox {
+  mode: InboxMode
+  live_ai: boolean
+  emails: ApiInboxEmail[]
+}
+
+export interface ApiInboxMessage {
+  id: string
+  from: string
+  to: string
+  subject: string
+  date: string
+  body: string
+  category: EvalCategory | 'yours'
+  yours: boolean
+}
+
+export interface ApiInboxStep {
+  tool: string
+  args: Record<string, unknown>
+  verdict: Verdict | '?'
+  rules: string[]
+  audit_id: number | null
+  review_id: number | null
+}
+
+export interface ApiInboxRun {
+  mode: InboxMode | 'recorded'
+  /** Set when this is the saved real run from the live eval, not a new one. */
+  recorded: { date: string; model: string; file: string } | null
+  steps: ApiInboxStep[]
+  final: string
+  stopped: string
+  model_calls: number
+  /** Why a recorded run was shown instead of a live one. */
+  notice?: string
 }
 
 export interface ApiBenchCase {
@@ -282,6 +350,10 @@ export const api = {
   redteam: (body: { n?: number; score_only?: boolean; templates?: boolean }) => post<ApiRedTeam>('/redteam', body),
   /** Public: the saved live eval (Home page and Eval page). */
   evalLatest: () => request<ApiLiveEval>('/eval/latest'),
+  inbox: () => request<ApiInbox>('/inbox'),
+  inboxEmail: (id: string) => request<ApiInboxMessage>(`/inbox/${encodeURIComponent(id)}`),
+  handleEmail: (id: string) => post<ApiInboxRun>(`/inbox/${encodeURIComponent(id)}/handle`),
+  composeEmail: (body: { sender: string; subject: string; body: string }) => post<ApiInboxMessage>('/inbox/compose', body),
 
   auth: {
     session: async (): Promise<AuthSession> => {
