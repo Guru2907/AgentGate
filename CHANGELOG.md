@@ -6,6 +6,14 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 final stretch: Inbox and Eval APIs)
+
+- **Inbox API:** the real AI agent handles one email through the AgentGate proxy and the gate, from the web app. By default it runs on a demo Gmail server with the same MCP tools as the real one (safe to host: no Gmail login on the server); `AGENTGATE_INBOX_MODE=gmail` uses the real test inbox on the owner's machine.
+- **Write your own attack:** a visitor can write an email into their own demo inbox and watch the AI and the gate handle it. Private to the account, at most 10, deleted after a day.
+- With no AI key, or with the daily AI limit used up, a seed email shows its recorded real run from the live eval, labelled; nothing is made up.
+- Approving a demo send re-checks the demo draft (TOCTOU) and sends it through the demo server only; demo draft ids can never reach the real Gmail.
+- **Eval API:** the saved live eval with later re-runs applied and the first results kept next to them (so the seed 024 miss stays visible), plus the offline gate-only check.
+
 ### Unreleased (v2 final stretch: review and explain fixes)
 
 - **Approval re-runs the whole gate.** A human approval only clears REVIEW. Before anything runs, the gate checks the call again with the policy as it is now; if it would BLOCK (for example, a company domain was removed after the call was queued), the call is blocked (`APPROVAL_RECHECK`) and nothing runs. v1 runs rebuild their run history so R9/R10 still apply.

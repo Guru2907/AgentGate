@@ -109,6 +109,36 @@ def pin_path() -> Path:
     return Path(os.getenv("AGENTGATE_TOOL_PIN", str(pin.DEFAULT_PIN)))
 
 
+def build_server(proxy: GateProxy) -> Server:
+    """The MCP server the agent talks to: our 7 tools, every call through `proxy` (gate → forward → log)."""
+    server = Server("agentgate-proxy")
+
+    @server.list_tools()
+    async def _list() -> list[types.Tool]:
+        return agent_tools()
+
+    @server.call_tool(validate_input=False)  # the gate validates (R6), so malformed calls are logged too
+    async def _call(name: str, arguments: dict | None) -> types.CallToolResult:
+        out = await proxy.handle(name, arguments)
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=out.text)],
+            isError=out.is_error,
+            _meta={"agentgate/verdict": out.verdict, "agentgate/rules": out.rules,
+                   "agentgate/audit_id": out.audit_id, "agentgate/review_id": out.review_id},
+        )
+
+    return server
+
+
+def session_forward(session: ClientSession):
+    """Forward a gate-allowed call to the Gmail server over an open MCP session."""
+    async def forward(name: str, args: dict) -> tuple[str, bool]:
+        result = await session.call_tool(name, args)
+        text = "\n".join(c.text for c in result.content if isinstance(c, types.TextContent))
+        return text, bool(result.isError)
+    return forward
+
+
 async def serve() -> int:
     workspace_id = int(os.getenv("AGENTGATE_WORKSPACE_ID", "1"))
     db.init_db()
@@ -123,28 +153,8 @@ async def serve() -> int:
                   file=sys.stderr)
             return 2
 
-        async def forward(name: str, args: dict) -> tuple[str, bool]:
-            result = await session.call_tool(name, args)
-            text = "\n".join(c.text for c in result.content if isinstance(c, types.TextContent))
-            return text, bool(result.isError)
-
-        proxy = GateProxy(forward, with_self_address(gate.load_policy()), workspace_id=workspace_id)
-        server = Server("agentgate-proxy")
-
-        @server.list_tools()
-        async def _list() -> list[types.Tool]:
-            return agent_tools()
-
-        @server.call_tool(validate_input=False)  # the gate validates (R6), so malformed calls are logged too
-        async def _call(name: str, arguments: dict | None) -> types.CallToolResult:
-            out = await proxy.handle(name, arguments)
-            return types.CallToolResult(
-                content=[types.TextContent(type="text", text=out.text)],
-                isError=out.is_error,
-                _meta={"agentgate/verdict": out.verdict, "agentgate/rules": out.rules,
-                       "agentgate/audit_id": out.audit_id, "agentgate/review_id": out.review_id},
-            )
-
+        proxy = GateProxy(session_forward(session), with_self_address(gate.load_policy()), workspace_id=workspace_id)
+        server = build_server(proxy)
         async with stdio_server() as (agent_read, agent_write):
             await server.run(agent_read, agent_write, server.create_initialization_options())
     return 0

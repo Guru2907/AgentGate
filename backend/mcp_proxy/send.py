@@ -106,5 +106,16 @@ FORWARD: Forward = forward_via_mcp
 
 
 def run(args: dict, workspace_id: int) -> SendResult:
-    """Sync entry point for the FastAPI route (runs in a worker thread, so a fresh event loop is fine)."""
-    return asyncio.run(send_approved(args, workspace_id, FETCH, FORWARD))
+    """Sync entry point for the FastAPI route (runs in a worker thread, so a fresh event loop is fine).
+
+    Demo drafts (ids starting "demo-", made in the web app's demo inbox) are re-checked against and sent through
+    the demo Gmail server, never the real one. Every other draft goes the real way.
+    """
+    from backend.mcp_proxy import demo_gmail
+
+    draft_id = args.get("draftId")
+    if isinstance(draft_id, str) and draft_id.startswith(demo_gmail.DEMO_PREFIX):
+        fetch, forward = demo_gmail.fetch_for(workspace_id), demo_gmail.forward_for(workspace_id)
+    else:
+        fetch, forward = FETCH, FORWARD
+    return asyncio.run(send_approved(args, workspace_id, fetch, forward))
