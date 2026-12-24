@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { ArrowDown, Play } from 'lucide-react'
 
-import heroArt from '@/assets/agentgate-hero-art.png'
+import { DotMatrixArt } from '@/components/DotMatrixArt'
 import { Button } from '@/components/ui/button'
 import { scrollToSection } from '@/lib/scroll'
 import { useAuth } from '@/state/auth'
@@ -32,13 +32,8 @@ export function Hero({
     <section aria-label="Introduction" className="@container relative isolate flex h-screen min-h-[44rem] flex-col overflow-hidden">
       {/* Art, glow and sparks scale as one, so they stay aligned; the smaller scene leaves room for the buttons below the cube. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 origin-[50%_32%] scale-[0.8] sm:scale-[0.82]" style={HERO_EDGE_FADE}>
-        {/* Artwork: slow float so the gate scene feels alive under the copy. */}
-        <img
-          src={heroArt}
-          alt=""
-          aria-hidden
-          className="ag-hero-art absolute inset-x-0 bottom-0 -z-20 h-[calc(100%-8rem)] w-full object-cover object-bottom"
-        />
+        {/* Artwork: a dot matrix that assembles once (canvas, ~60 KB instead of a 0.9 MB image). */}
+        <DotMatrixArt className="absolute inset-x-0 bottom-0 -z-20 h-[calc(100%-8rem)] w-full" />
         {/* Dual ambient rings behind the crystal (violet / orange split). */}
         <div
           aria-hidden
