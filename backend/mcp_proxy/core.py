@@ -47,8 +47,10 @@ def _review_minutes() -> float:
 
 class GateProxy:
     def __init__(self, forward: Forward, policy: dict, workspace_id: int = 1,
-                 session_minutes: float = SESSION_MINUTES, clock: Callable[[], float] = time.monotonic):
+                 session_minutes: float = SESSION_MINUTES, clock: Callable[[], float] = time.monotonic,
+                 doc: str = DOC):
         self.forward = forward
+        self.doc = doc  # the audit log's "document": gmail:test-inbox (real) or gmail:demo-inbox (the web demo)
         self.policy = policy
         self.workspace_id = workspace_id
         self.session_seconds = session_minutes * 60
@@ -91,7 +93,7 @@ class GateProxy:
             output = f"Forwarding failed: {type(exc).__name__}"
             print(f"agentgate proxy: forwarding {name} failed: {exc!r}", file=sys.stderr)
         finally:
-            audit_id = db.save(TASK, DOC, {"tool": name, "args": redact.log_args(TASK, name, raw["args"], output)},
+            audit_id = db.save(TASK, self.doc, {"tool": name, "args": redact.log_args(TASK, name, raw["args"], output)},
                                decision, executed, "mcp", self.workspace_id)
 
         if executed and name in ("draft_email", "update_draft"):
@@ -103,7 +105,7 @@ class GateProxy:
 
         review_id = None
         if decision.verdict == "REVIEW":
-            review_id = db.add_review(audit_id, TASK, DOC, call, _review_minutes(), self.workspace_id)
+            review_id = db.add_review(audit_id, TASK, self.doc, call, _review_minutes(), self.workspace_id)
         self.ctx.record(call, decision, output or "", self.policy)
         return Outcome(_agent_text(decision, output, review_id), decision.verdict != "ALLOW" or not executed,
                        decision.verdict, decision.rules, decision.reasons, audit_id, review_id)

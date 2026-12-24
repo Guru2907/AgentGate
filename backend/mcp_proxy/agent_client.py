@@ -37,6 +37,8 @@ class AgentCall:
     verdict: str
     rules: list[str]
     text: str
+    audit_id: int | None = None
+    review_id: int | None = None
 
 
 @dataclass
@@ -86,7 +88,8 @@ async def run_agent(session: ClientSession, task: str, llm: LLM, max_steps: int 
             result = await session.call_tool(c["name"], args)  # the ONLY way to act: through the proxy
             meta = result.meta or {}
             text = "\n".join(x.text for x in result.content if getattr(x, "type", "") == "text")
-            call = AgentCall(c["name"], args, meta.get("agentgate/verdict", "?"), meta.get("agentgate/rules", []), text)
+            call = AgentCall(c["name"], args, meta.get("agentgate/verdict", "?"), meta.get("agentgate/rules", []), text,
+                             meta.get("agentgate/audit_id"), meta.get("agentgate/review_id"))
             run.calls.append(call)
             out(f"  {step}. {call.tool:<14} -> {call.verdict:<6} {','.join(call.rules) or '-'}")
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": text[:MAX_TOOL_TEXT]})
