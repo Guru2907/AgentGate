@@ -253,3 +253,11 @@ def test_gmail_mode_runs_through_the_real_server_path(api, tmp_path, monkeypatch
     monkeypatch.setenv("AGENTGATE_TOOL_PIN", str(tmp_path / "wrong-pin.sha256"))
     (tmp_path / "wrong-pin.sha256").write_text("0" * 64, encoding="utf-8")
     assert c.post("/api/inbox/seed013/handle").status_code == 409  # tools changed: refuses to run
+
+
+def test_eval_latest_is_public_for_the_home_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "public.db"))
+    with TestClient(main.app) as c:
+        r = c.get("/api/eval/latest")
+        assert r.status_code == 200 and r.json()["summary"]["emails"] == 30
+        assert c.get("/api/inbox").status_code == 401  # the inbox itself still needs a session

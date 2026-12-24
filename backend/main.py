@@ -1053,8 +1053,10 @@ def handle_inbox_email(email_id: str, session: dict = Depends(auth.require_write
 
 
 @app.get("/api/eval/latest")
-def get_eval_latest(_: dict = Depends(auth.require_user)) -> dict:
-    """The saved live eval (newest full run plus later re-runs, first results kept) and the offline gate check."""
+def get_eval_latest() -> dict:
+    """The saved live eval (newest full run plus later re-runs, first results kept) and the offline gate check.
+
+    Public: the Home page shows these numbers. It is read-only and holds only results about synthetic emails."""
     data = eval_data.latest()
     if data is None:
         raise HTTPException(status_code=404, detail="no live eval results yet")
