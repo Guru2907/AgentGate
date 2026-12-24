@@ -85,6 +85,7 @@ Not available at all with our scopes: delete, modify/labels on mail, filters (in
 - For a known draft, the gate re-checks the stored content as a send: R2/R5/R9/R10 again, with the current run's taint. The result is **at least REVIEW** (Q2), and the approval binds to the content's `call_hash` (R11).
 - **Re-check before a real send (TOCTOU, decided 22 Dec 2026, built in Phase 3):** the draft can change between the moment it was queued and the moment it is sent ("time of check to time of use"), for example edited in the Gmail web UI. How it works (`backend/mcp_proxy/send.py`):
   1. The human approves in the Review Queue. The R11 call-hash check runs first, as in v1.
+     Then the whole gate runs again with the current policy (`main._recheck_on_approval`): any BLOCK wins over the approval (`APPROVAL_RECHECK`).
   2. The draft must still be in the ledger; if not, BLOCK `R6_MALFORMED_CALL`.
   3. The Gmail MCP server has no tool to read a draft, so AgentGate reads it itself: **one read-only `drafts.get`** (`backend/mcp_proxy/gmail_direct.py`).
   4. To, cc, subject, body and attachment names are compared with the content the human approved, after the same normalisation on both sides (address case, line endings, trailing spaces), so MIME re-encoding is not a change.

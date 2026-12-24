@@ -6,6 +6,12 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 final stretch: review and explain fixes)
+
+- **Approval re-runs the whole gate.** A human approval only clears REVIEW. Before anything runs, the gate checks the call again with the policy as it is now; if it would BLOCK (for example, a company domain was removed after the call was queued), the call is blocked (`APPROVAL_RECHECK`) and nothing runs. v1 runs rebuild their run history so R9/R10 still apply.
+- **Fixed: Gmail rows in the Gate Log showed false problems.** The log keeps only a preview and hashes of a proxied email, and the detail view used to re-run the rules on that copy, so an R11 row also showed R1/R2/R6 failures. Gmail rows are now explained from the decision that was actually made, including why the call went to review.
+- Each Gate Log entry now also gets a plain-language summary: what the AI tried, what AgentGate decided and why, and what actually happened.
+
 ### Unreleased (v2 Phase 3, real sends)
 
 - **Approving a Gmail send really sends it, after a re-check.** On approve, AgentGate reads the draft back from Gmail (one read-only call) and compares it with what you approved. Any change (to, cc, subject, body, attachments) is BLOCKed as `R11_APPROVAL_TAMPERED` and nothing is sent; if the draft can't be read, nothing is sent either. Only then is `send_draft` forwarded, through a short MCP session with the tool pin checked.
