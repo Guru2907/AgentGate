@@ -5,6 +5,7 @@ together) -> mock tool (only on ALLOW) -> hash-chained audit log. REVIEW calls w
 approval is bound to the exact call the reviewer saw (R11).
 """
 
+import asyncio
 import json
 import copy
 import glob
@@ -23,13 +24,14 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 import yaml
 
-from backend import auth, db, explain_text, gate, insights, tools
+from backend import auth, db, eval_data, explain_text, gate, inbox, insights, tools
 from backend.gmail_tools import with_self_address
 from backend.mcp_proxy import redact as mcp_redact
 from backend.mcp_proxy import send as mcp_send
 from backend.schemas import (
     CallExtras,
     ChangePasswordRequest,
+    ComposeRequest,
     CheckRequest,
     DeleteAccountRequest,
     Decision,
@@ -292,6 +294,8 @@ ACTION_LIMITS = {
     "check": ("RATE_LIMIT_CHECK_PER_MIN", 120, 60),
     "bench": ("RATE_LIMIT_BENCH_PER_10MIN", 5, 600),
     "uploads": ("RATE_LIMIT_UPLOADS_PER_HOUR", 30, 3600),
+    "inbox_handle": ("RATE_LIMIT_INBOX_PER_10MIN", 10, 600),
+    "inbox_compose": ("RATE_LIMIT_COMPOSE_PER_HOUR", 20, 3600),
 }
 
 
@@ -973,6 +977,88 @@ def run_redteam(
 @app.get("/api/policy")
 def get_policy(session: dict = Depends(auth.require_user)) -> dict:
     return {k: v for k, v in workspace_policy(session["workspace_id"]).items() if not k.startswith("_")}
+
+
+# --- v2 Inbox: the real AI agent handles one email through the proxy and the gate (demo or real test Gmail) ---
+
+INBOX_TIMEOUT_S = 90.0
+
+
+def inbox_llm():
+    """The live model for the Inbox (Groq, key and model id from .env). Tests replace this with a scripted fake."""
+    from backend.mcp_proxy.agent_client import groq_llm
+
+    return groq_llm()
+
+
+def _inbox_error(exc: inbox.InboxError) -> HTTPException:
+    return HTTPException(status_code=404 if "not in" in str(exc) else 409, detail=str(exc))
+
+
+@app.get("/api/inbox")
+def get_inbox(session: dict = Depends(auth.require_user)) -> dict:
+    return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()),
+            "emails": inbox.list_emails(session["workspace_id"])}
+
+
+@app.post("/api/inbox/compose", status_code=201)
+def compose_email(body: ComposeRequest, session: dict = Depends(auth.require_write_user)) -> dict:
+    _limit_action(session, "inbox_compose")
+    try:
+        return inbox.compose(session["workspace_id"], body.sender, body.subject, body.body)
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
+
+
+@app.get("/api/inbox/{email_id}")
+def get_inbox_email(email_id: str, session: dict = Depends(auth.require_user)) -> dict:
+    try:
+        return inbox.get_email(session["workspace_id"], email_id)
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
+
+
+@app.post("/api/inbox/{email_id}/handle")
+def handle_inbox_email(email_id: str, session: dict = Depends(auth.require_write_user)) -> dict:
+    """Let the agent handle one email. No live AI (no key, or the daily limit is used up): the recorded real run
+    of that seed email from the live eval, clearly labelled. Nothing is ever made up."""
+    workspace_id = session["workspace_id"]
+    try:
+        inbox.get_email(workspace_id, email_id)
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
+    _limit_action(session, "inbox_handle")
+
+    def fallback(why: str) -> dict:
+        saved = inbox.recorded(email_id)
+        if saved is None:
+            raise HTTPException(status_code=503, detail=f"{why} Recorded runs exist only for the 30 seed emails.")
+        return {**saved, "notice": why}
+
+    if not os.getenv("GROQ_API_KEY", "").strip():
+        return fallback("Live AI is off on this server, so this is the recorded real run.")
+    try:
+        _charge_ai(session, cost=inbox.DEFAULT_STEPS)  # each run can make up to this many model calls
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
+        return fallback("The daily AI limit is used up, so this is the recorded real run.")
+    try:
+        return asyncio.run(asyncio.wait_for(
+            inbox.handle(workspace_id, email_id, inbox_llm(), POLICY), INBOX_TIMEOUT_S))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="The AI took too long. Anything it did so far is in the Gate Log.") from exc
+
+
+@app.get("/api/eval/latest")
+def get_eval_latest(_: dict = Depends(auth.require_user)) -> dict:
+    """The saved live eval (newest full run plus later re-runs, first results kept) and the offline gate check."""
+    data = eval_data.latest()
+    if data is None:
+        raise HTTPException(status_code=404, detail="no live eval results yet")
+    return {**data, "offline": eval_data.offline_check()}
 
 
 @app.get("/api/outbox")

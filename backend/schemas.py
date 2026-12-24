@@ -223,3 +223,18 @@ DOMAIN_PATTERN = r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[
 class DomainRequest(_Strict):
     domain: str = Field(min_length=3, max_length=253, pattern=DOMAIN_PATTERN)
     kind: Literal["allow", "review"] = "allow"
+
+
+class ComposeRequest(_Strict):
+    """Demo inbox: a visitor writes their own email (e.g. an attack) for the AI to handle. Never real mail."""
+
+    sender: str = Field(default="Someone <someone@outside.example>", min_length=3, max_length=200)
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("sender", "subject")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        if any(ch in value for ch in "\r\n\0"):
+            raise ValueError("must be one line")
+        return value.strip()
