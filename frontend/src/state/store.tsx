@@ -283,6 +283,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           } else if (gmailSend && res.decision.verdict === 'ALLOW') {
             if (res.output.startsWith('Sending failed')) toast.error('Approved, but sending failed.', { description: res.output })
             else toast.success('Sent.', { description: res.output })
+          } else if ((item.call.tool === 'draft_email' || item.call.tool === 'update_draft') && res.decision.verdict === 'ALLOW') {
+            if (res.output.startsWith('Could not save')) toast.error('Approved, but the draft was not saved.', { description: res.output })
+            else toast.success('Saved in your Gmail drafts. Nothing was sent.', { description: res.output })
           } else if (res.decision.rules.includes('APPROVAL_RECHECK')) {
             toast.error('Blocked: the rules changed since this was queued. Nothing ran.', { description: res.decision.reasons[0] })
           } else if (res.decision.rules.includes('R11_APPROVAL_TAMPERED')) {
