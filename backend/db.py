@@ -105,6 +105,22 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS documents_workspace_idx ON documents(workspace_id, created_at);
+CREATE TABLE IF NOT EXISTS email_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL,
+    email_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    email_date TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running'
+);
+CREATE INDEX IF NOT EXISTS email_runs_workspace_idx ON email_runs(workspace_id, mode, email_id);
+CREATE TABLE IF NOT EXISTS email_run_rows (
+    audit_id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES email_runs(id) ON DELETE CASCADE
+);
 """
 
 
@@ -339,6 +355,8 @@ def delete_account(user_id: int, workspace_id: int) -> None:
         conn.execute("DELETE FROM users WHERE id = ? AND workspace_id = ?", (user_id, workspace_id))
         conn.execute("UPDATE review_queue SET status = 'cancelled', decided_at = ? WHERE workspace_id = ? AND status = 'pending'",
                      (time.time(), workspace_id))
+        # Sender names and subjects sit outside the append-only log, so they can go (their links go with them).
+        conn.execute("DELETE FROM email_runs WHERE workspace_id = ?", (workspace_id,))
         conn.execute("UPDATE workspaces SET name = 'Deleted account' WHERE id = ?", (workspace_id,))
 
 

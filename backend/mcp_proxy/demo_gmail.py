@@ -21,6 +21,7 @@ import time
 from contextlib import closing
 from email import policy as email_policy
 from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import mcp.types as types
@@ -197,6 +198,10 @@ def build_server(store) -> FastMCP:
         hits = [(i, m) for i, m in messages.items()
                 if (rfc is None or m["message_id"] == rfc)
                 and all(w in (m["subject"] + m["body"]).lower() for w in words)]
+        if "in:inbox" in query:  # the Inbox page's listing: newest first, paged with before:<epoch>, as Gmail does
+            before = next((int(w[len("before:"):]) for w in query.split() if w.startswith("before:")), None)
+            sent = {i: parsedate_to_datetime(m["date"]).timestamp() for i, m in hits}
+            hits = sorted((h for h in hits if before is None or sent[h[0]] < before), key=lambda h: -sent[h[0]])
         return "\n".join(f"ID: {i}\nSubject: {m['subject']}\nFrom: {m['from']}\nDate: {m['date']}\n"
                          for i, m in hits[:maxResults])
 

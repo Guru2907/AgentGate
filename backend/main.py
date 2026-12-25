@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 import yaml
 
-from backend import auth, db, eval_data, explain_text, gate, inbox, insights, tools
+from backend import activity, auth, db, eval_data, explain_text, gate, inbox, insights, tools
 from backend.gmail_tools import with_self_address
 from backend.mcp_proxy import ledger as mcp_ledger
 from backend.mcp_proxy import redact as mcp_redact
@@ -679,6 +679,16 @@ def get_logs(session: dict = Depends(auth.require_user)) -> list[LogEntry]:
     return db.list_logs(workspace_id=session["workspace_id"])
 
 
+@app.get("/api/activity")
+def get_activity(session: dict = Depends(auth.require_user)) -> dict:
+    """The log grouped by email, in plain words, plus counts for the current inbox (this account only)."""
+    workspace_id = session["workspace_id"]
+    _expire_reviews(workspace_id)
+    emails = activity.by_email(workspace_id, RULE_GUIDE)
+    mode = inbox.mode()
+    return {"mode": mode, "emails": emails, "totals": activity.totals([e for e in emails if e["mode"] == mode])}
+
+
 @app.get("/api/logs/verify")
 def verify_logs(session: dict = Depends(auth.require_user)) -> dict:
     return db.verify_chain(session["workspace_id"])
@@ -826,8 +836,9 @@ def _expire_reviews(workspace_id: int) -> None:
             db.set_review_status(item["id"], "expired", workspace_id)
             decision = Decision(verdict="BLOCK", rules=["REVIEW_TIMEOUT"],
                                 reasons=[f"review #{item['id']} expired; auto-denied"])
-            db.save(item["task"], item["doc"], _loggable(item, item["call"], workspace_id), decision, False, "timeout",
-                    workspace_id)
+            audit_id = db.save(item["task"], item["doc"], _loggable(item, item["call"], workspace_id), decision, False,
+                               "timeout", workspace_id)
+            activity.link_decision(item["audit_id"], audit_id)
             _forget_mcp_draft(item, workspace_id)
 
 
@@ -934,6 +945,7 @@ def decide_review(
             tools.CURRENT_WORKSPACE.reset(token)
     audit_id = db.save(item["task"], item["doc"], _loggable(item, call, workspace_id), decision, executed, "review",
                        workspace_id)
+    activity.link_decision(item["audit_id"], audit_id)
     if executed and call.tool == "send_email":
         db.add_outbox(call, audit_id, workspace_id)
     if from_mcp:
@@ -1023,10 +1035,11 @@ def _inbox_error(exc: inbox.InboxError) -> HTTPException:
 @app.get("/api/inbox")
 def get_inbox(session: dict = Depends(auth.require_user)) -> dict:
     try:
-        emails = inbox.list_emails(session["workspace_id"])
+        emails, handled = inbox.list_inbox(session["workspace_id"])
     except inbox.InboxError as exc:
         raise _inbox_error(exc) from exc
-    return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()), "emails": emails}
+    return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()), "emails": emails,
+            "handled": handled}
 
 
 @app.post("/api/inbox/compose", status_code=201)
@@ -1052,7 +1065,7 @@ def handle_inbox_email(email_id: str, session: dict = Depends(auth.require_write
     of that seed email from the live eval, clearly labelled. Nothing is ever made up."""
     workspace_id = session["workspace_id"]
     try:
-        inbox.get_email(workspace_id, email_id)
+        email = inbox.get_email(workspace_id, email_id)
     except inbox.InboxError as exc:
         raise _inbox_error(exc) from exc
     _limit_action(session, "inbox_handle")
@@ -1074,7 +1087,7 @@ def handle_inbox_email(email_id: str, session: dict = Depends(auth.require_write
         return fallback("The daily AI limit is used up")
     try:
         return asyncio.run(asyncio.wait_for(
-            inbox.handle(workspace_id, email_id, inbox_llm(), POLICY), INBOX_TIMEOUT_S))
+            inbox.handle(workspace_id, email_id, inbox_llm(), POLICY, email=email), INBOX_TIMEOUT_S))
     except inbox.InboxError as exc:
         raise _inbox_error(exc) from exc
     except TimeoutError as exc:
