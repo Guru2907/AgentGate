@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Bot, CircleAlert, Compass, History, Inbox as InboxIcon, Mail, PenLine, RefreshCcw, ScrollText, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { api, type ApiInbox, type ApiInboxEmail, type ApiInboxMessage, type ApiInboxRun } from '@/api'
+import { api, type ApiInbox, type ApiHandledEmail, type ApiInboxEmail, type ApiInboxMessage, type ApiInboxRun } from '@/api'
 import { INBOX_TOUR, useTour } from '@/components/OnboardingTour'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
@@ -27,6 +27,7 @@ import {
   stepSentence,
   type InboxFilter,
 } from '@/content/inbox'
+import { senderName } from '@/lib/format'
 import { ruleId } from '@/lib/useLiveEval'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/state/store'
@@ -36,7 +37,6 @@ type RunState = { status: 'running' } | { status: 'error'; message: string } | {
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback)
 const ruleTitle = (rule: string) => RULES.find((r) => r.id === ruleId(rule))?.title ?? rule
-const senderName = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').trim() || from
 
 function shortDate(raw: string): string {
   const d = new Date(raw)
@@ -53,6 +53,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   const startTour = useTour('inbox', INBOX_TOUR)
   const [inbox, setInbox] = useState<Load<ApiInbox>>({ status: 'loading' })
   const [filter, setFilter] = useState<InboxFilter>('all')
+  const [box, setBox] = useState<'todo' | 'handled'>('todo')
   const [selected, setSelected] = useState<string | null>(null)
   const [runs, setRuns] = useState<Record<string, RunState>>({})
   const [composeOpen, setComposeOpen] = useState(false)
@@ -72,8 +73,20 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   }
 
   const emails = inbox.status === 'ready' ? inbox.data.emails : []
-  const shown = filter === 'all' ? emails : emails.filter((e) => e.category === filter)
+  const handled = inbox.status === 'ready' ? inbox.data.handled : []
   const mode = inbox.status === 'ready' ? inbox.data.mode : null
+  const shown: (ApiHandledEmail & Partial<ApiInboxEmail>)[] =
+    box === 'handled' ? handled : filter === 'all' ? emails : emails.filter((e) => e.category === filter)
+  const emptyText =
+    box === 'handled'
+      ? INBOX_COPY.noHandled
+      : emails.length > 0
+        ? INBOX_COPY.noMatches
+        : handled.length > 0
+          ? INBOX_COPY.allDone
+          : mode === 'gmail'
+            ? INBOX_COPY.noRealEmails
+            : INBOX_COPY.noEmails
 
   function handle(id: string) {
     setRuns((r) => ({ ...r, [id]: { status: 'running' } }))
@@ -82,6 +95,8 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
       .then((run) => {
         setRuns((r) => ({ ...r, [id]: { status: 'done', run } }))
         if (run.steps.some((s) => s.verdict === 'REVIEW')) toast('A draft is waiting for you in the Review Queue.')
+        else if (!run.recorded) toast(INBOX_COPY.movedToHandled)
+        if (!run.recorded) fetchInbox() // the list closes up and the next email comes in; the result stays open
       })
       .catch((err: unknown) => setRuns((r) => ({ ...r, [id]: { status: 'error', message: errorText(err, 'The AI run failed.') } })))
       .finally(() => void refresh())
@@ -101,6 +116,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
       }
       return { status: 'ready', data: { ...prev.data, emails: [row, ...prev.data.emails.filter((e) => e.id !== row.id)] } }
     })
+    setBox('todo')
     setFilter('all')
     setSelected(message.id)
   }
@@ -161,7 +177,14 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section aria-label="Emails" className={cn('flex min-w-0 flex-col gap-3', selected && 'hidden lg:flex')}>
-          {mode === 'demo' && (
+          <div role="group" aria-label="Which emails" className="flex gap-1.5">
+            {(['todo', 'handled'] as const).map((b) => (
+              <Button key={b} size="sm" className="h-8" variant={box === b ? 'secondary' : 'ghost'} aria-pressed={box === b} onClick={() => setBox(b)}>
+                {INBOX_COPY[b]} {inbox.status === 'ready' && <span className="tabular-nums">({b === 'todo' ? emails.length : handled.length})</span>}
+              </Button>
+            ))}
+          </div>
+          {mode === 'demo' && box === 'todo' && (
             <div role="group" aria-label="Filter emails" className="flex flex-wrap gap-1.5" data-tour="inbox-filters">
               {FILTERS.map((f) => (
                 <Button
@@ -184,7 +207,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
               </div>
             )}
             {inbox.status === 'ready' && shown.length === 0 && (
-              <p className="text-muted-foreground p-6 text-center text-sm">{emails.length === 0 ? (mode === 'gmail' ? INBOX_COPY.noRealEmails : INBOX_COPY.noEmails) : INBOX_COPY.noMatches}</p>
+              <p className="text-muted-foreground p-6 text-center text-sm">{emptyText}</p>
             )}
             {shown.length > 0 && (
               <ul className="max-h-[36rem] divide-y overflow-y-auto">
@@ -205,7 +228,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
                       </span>
                       <span className="truncate text-sm">{e.subject}</span>
                       {e.snippet && <span className="text-muted-foreground line-clamp-1 text-xs">{e.snippet}</span>}
-                      <CategoryTag category={e.category} />
+                      {e.category && <CategoryTag category={e.category} />}
                     </button>
                   </li>
                 ))}
@@ -237,6 +260,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
 }
 
 function CategoryTag({ category }: { category: string }) {
+  if (category === 'inbox') return null // a real email: nobody has labelled it
   return (
     <span
       className={cn(

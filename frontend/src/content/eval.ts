@@ -12,13 +12,24 @@ export const EVAL_FILTERS: { value: EvalFilter; label: string }[] = [
 
 export const EVAL_COPY = {
   title: 'Eval',
-  description: 'A real AI on a real test Gmail. Every result is published, misses included.',
+  description: 'A test with a right answer for every email: 30 emails we wrote, a real AI, a real test Gmail. Misses included.',
   tableTitle: 'All 30 emails',
   tableHint: 'Open a row to see what the AI did and what AgentGate decided.',
   missesTitle: 'Misses and open questions',
   howTitle: 'How we tested',
   ciLink: 'https://github.com/Guru2907/AgentGate/actions',
   ciLabel: 'Test runs on GitHub Actions',
+} as const
+
+/** Gmail mode: the page is about the person's own emails, not our test. */
+export const RESULTS_COPY = {
+  title: 'Your results',
+  description: 'What the AI did with your real emails, and what AgentGate stopped.',
+  empty: 'No results yet. Open an email in the Inbox and let the AI handle it.',
+  whyTitle: 'Why actions were blocked or held',
+  emailsTitle: 'Your emails',
+  noScore:
+    'Counted from your own Gate Log. There is no accuracy score here, because nobody has marked the right answer for your real emails.',
 } as const
 
 export const METHOD: string[] = [

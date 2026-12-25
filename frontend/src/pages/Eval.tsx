@@ -3,6 +3,7 @@ import { CircleAlert, ExternalLink, ShieldCheck, TriangleAlert, UserCheck, type 
 
 import type { ApiLiveEval, ApiLiveEvalResult } from '@/api'
 import { PageHeader } from '@/components/PageHeader'
+import { YourResults } from '@/components/YourResults'
 import { VerdictBadge } from '@/components/VerdictBadge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -10,10 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { RULES } from '@/content/home'
-import { EVAL_COPY, EVAL_FILTERS, METHOD, OUTCOME_LABEL, outcomeTone, type EvalFilter, type OutcomeTone } from '@/content/eval'
+import { EVAL_COPY, EVAL_FILTERS, METHOD, OUTCOME_LABEL, RESULTS_COPY, outcomeTone, type EvalFilter, type OutcomeTone } from '@/content/eval'
 import { CATEGORY_LABEL, stepSentence } from '@/content/inbox'
+import { useActivity } from '@/lib/useActivity'
 import { evalNumbers, ruleId, useLiveEval } from '@/lib/useLiveEval'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/state/auth'
+import { useStore } from '@/state/store'
 
 const ruleTitle = (rule: string) => RULES.find((r) => r.id === ruleId(rule))?.title ?? rule
 const toneOf = (r: Omit<ApiLiveEvalResult, 'first_result'>) => outcomeTone(r.score.pass, r.score.outcome)
@@ -33,19 +37,49 @@ function OutcomeTag({ r }: { r: Omit<ApiLiveEvalResult, 'first_result'> }) {
   return <span className={cn('inline-flex w-fit rounded-md border px-2 py-0.5 text-2xs font-semibold whitespace-nowrap uppercase', TONE_CLASS[tone])}>{OUTCOME_LABEL[tone]}</span>
 }
 
+/** Signed in with a real Gmail inbox: that person's own results. Everyone else: our 30-email test. */
 export function Eval() {
+  const { status, user } = useAuth()
+  if (status === 'loading') return <Loading />
+  return user ? <SignedInEval /> : <TestEval />
+}
+
+function SignedInEval() {
+  const { state } = useStore()
+  const activity = useActivity(state.log[state.log.length - 1]?.id ?? 0)
+  if (activity.status === 'loading') return <Loading />
+  if (activity.status === 'ready' && activity.data.mode === 'demo') return <TestEval />
+  return (
+    <div className="flex flex-col gap-8">
+      <PageHeader title={RESULTS_COPY.title} description={RESULTS_COPY.description} />
+      {activity.status === 'error' ? (
+        <p role="alert" className="text-muted-foreground flex items-center gap-2 text-sm">
+          <CircleAlert aria-hidden className="size-4" /> Your results could not be loaded ({activity.message}). Refresh to try again.
+        </p>
+      ) : (
+        <YourResults data={activity.data} />
+      )}
+    </div>
+  )
+}
+
+function Loading() {
+  return (
+    <div className="flex flex-col gap-4" aria-busy>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-36 w-full" />)}
+      </div>
+      <Skeleton className="h-96 w-full" />
+    </div>
+  )
+}
+
+function TestEval() {
   const live = useLiveEval()
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title={EVAL_COPY.title} description={EVAL_COPY.description} />
-      {live.status === 'loading' && (
-        <div className="flex flex-col gap-4" aria-busy>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-36 w-full" />)}
-          </div>
-          <Skeleton className="h-96 w-full" />
-        </div>
-      )}
+      {live.status === 'loading' && <Loading />}
       {live.status === 'error' && (
         <p role="alert" className="text-muted-foreground flex items-center gap-2 text-sm">
           <CircleAlert aria-hidden className="size-4" /> The saved results could not be loaded ({live.message}). Refresh to try again.
