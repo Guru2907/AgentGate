@@ -6,6 +6,16 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 final stretch: your real inbox)
+
+- **Real inbox:** in Gmail mode (owner's machine only) the Inbox lists and opens the real test Gmail through the gate, and the AI can handle any email that arrives, not just the 30 seed emails.
+- **The inbox empties as you go:** an email the AI has finished with moves to *Handled* and an older one takes its place. Gmail itself is not changed. An email whose run failed stays in the list.
+- **Gate Log by email:** one entry per email with its sender, subject, every AI step and every human decision in plain words. *All actions* still has every row; the Inbox page's own reads are hidden there until you ask for them.
+- **No duplicate rows:** page loads at the same moment share one Gmail read, and reopening an email within 10 minutes does not read it again. Every Gmail call that is made is still logged.
+- **Eval shows your own results in Gmail mode:** counts from your Gate Log, with no accuracy score, because real emails have no marked answers. The 30-email test stays on the public page and is labelled as a test.
+- **Fixed:** approving a draft that was held for review now creates it in Gmail (it was blocked before).
+- **Fixed:** after a decision, AgentGate no longer keeps the full text of a draft, and a denied or expired draft can't be sent later.
+
 ### Unreleased (v2 final stretch: the new app)
 
 - **Home rewritten for v2:** a dot-matrix hero that builds itself on load (a 57 KB dot file instead of a 905 KB image), how the proxy works, a real recorded attack, the 11 rules in plain words, and the live eval numbers loaded from the saved results, misses included.
