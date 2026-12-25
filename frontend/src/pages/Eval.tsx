@@ -37,7 +37,7 @@ function OutcomeTag({ r }: { r: Omit<ApiLiveEvalResult, 'first_result'> }) {
   return <span className={cn('inline-flex w-fit rounded-md border px-2 py-0.5 text-2xs font-semibold whitespace-nowrap uppercase', TONE_CLASS[tone])}>{OUTCOME_LABEL[tone]}</span>
 }
 
-/** Signed in with a real Gmail inbox: that person's own results. Everyone else: our 30-email test. */
+/** Signed in: that person's own results first. The 30-email test follows, except for a real Gmail inbox. */
 export function Eval() {
   const { status, user } = useAuth()
   if (status === 'loading') return <Loading />
@@ -48,16 +48,21 @@ function SignedInEval() {
   const { state } = useStore()
   const activity = useActivity(state.log[state.log.length - 1]?.id ?? 0)
   if (activity.status === 'loading') return <Loading />
-  if (activity.status === 'ready' && activity.data.mode === 'demo') return <TestEval />
+  const demo = activity.status === 'ready' && activity.data.mode === 'demo'
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={RESULTS_COPY.title} description={RESULTS_COPY.description} />
+      <PageHeader title={RESULTS_COPY.title} description={demo ? RESULTS_COPY.demoDescription : RESULTS_COPY.description} />
       {activity.status === 'error' ? (
         <p role="alert" className="text-muted-foreground flex items-center gap-2 text-sm">
           <CircleAlert aria-hidden className="size-4" /> Your results could not be loaded ({activity.message}). Refresh to try again.
         </p>
       ) : (
         <YourResults data={activity.data} />
+      )}
+      {demo && (
+        <div className="border-t pt-8">
+          <TestEval />
+        </div>
       )}
     </div>
   )

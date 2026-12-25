@@ -19,7 +19,7 @@ const OUTCOME_CLASS: Record<ApiEmailOutcome['kind'], string> = {
 
 const BY: Record<ApiEmailStep['by'], { label: string; Icon: typeof Bot }> = {
   ai: { label: 'AI', Icon: Bot },
-  person: { label: 'Person', Icon: UserCheck },
+  person: { label: 'You', Icon: UserCheck },
   timeout: { label: 'Timer', Icon: Clock },
 }
 

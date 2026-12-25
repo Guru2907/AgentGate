@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { Card } from '@/components/ui/card'
 import { RESULTS_COPY } from '@/content/eval'
 
-/** Gmail mode: what happened to this person's own real emails. Every number is counted from their Gate Log. */
+/** What happened to this person's own emails. Every number is counted from their Gate Log. */
 export function YourResults({ data }: { data: ApiActivity }) {
   const t = data.totals
   const emails = data.emails.filter((e) => e.mode === data.mode)
@@ -15,9 +15,9 @@ export function YourResults({ data }: { data: ApiActivity }) {
     <>
       <section aria-label="Totals" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Total icon={Mail} value={t.emails} label="emails handled by the AI" note={`${t.ai_actions} actions checked`} />
-        <Total icon={ShieldCheck} value={t.emails_blocked} label="emails where something was blocked" note="Blocked actions never reach Gmail" />
+        <Total icon={ShieldCheck} value={t.emails_blocked} label="emails where something was blocked" note="Blocked actions never run" />
         <Total icon={UserCheck} value={t.held} label="actions held for a person" note={`${t.waiting} still waiting`} />
-        <Total icon={CircleCheck} value={t.sent} label="replies sent" note={`${t.drafts} drafts saved in Gmail`} />
+        <Total icon={CircleCheck} value={t.sent} label="replies sent" note={`${t.drafts} drafts saved`} />
       </section>
       {t.rules.length > 0 && (
         <section aria-labelledby="results-why" className="flex flex-col gap-2">
@@ -36,7 +36,7 @@ export function YourResults({ data }: { data: ApiActivity }) {
         <h3 id="results-emails" className="font-medium">{RESULTS_COPY.emailsTitle}</h3>
         <EmailActivityList emails={emails} />
       </section>
-      <p className="text-muted-foreground max-w-3xl text-xs leading-relaxed">{RESULTS_COPY.noScore}</p>
+      <p className="text-muted-foreground max-w-3xl text-xs leading-relaxed">{data.mode === 'demo' ? RESULTS_COPY.demoNoScore : RESULTS_COPY.noScore}</p>
     </>
   )
 }

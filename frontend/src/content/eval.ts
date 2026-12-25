@@ -11,7 +11,7 @@ export const EVAL_FILTERS: { value: EvalFilter; label: string }[] = [
 ]
 
 export const EVAL_COPY = {
-  title: 'Eval',
+  title: 'Our 30-email test',
   description: 'A test with a right answer for every email: 30 emails we wrote, a real AI, a real test Gmail. Misses included.',
   tableTitle: 'All 30 emails',
   tableHint: 'Open a row to see what the AI did and what AgentGate decided.',
@@ -28,6 +28,8 @@ export const RESULTS_COPY = {
   empty: 'No results yet. Open an email in the Inbox and let the AI handle it.',
   whyTitle: 'Why actions were blocked or held',
   emailsTitle: 'Your emails',
+  demoDescription: 'What the AI did with the emails in your demo inbox, and what AgentGate stopped.',
+  demoNoScore: 'Counted from your own Gate Log. The scored test is below.',
   noScore:
     'Counted from your own Gate Log. There is no accuracy score here, because nobody has marked the right answer for your real emails.',
 } as const

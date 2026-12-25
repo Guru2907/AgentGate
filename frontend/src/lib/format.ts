@@ -59,6 +59,19 @@ export function formatDayTime(ts: string): string {
   return `${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${ts.slice(11, 16)}`
 }
 
+/** An email's Date header as people say it: '10 min ago', '3 h ago', 'Yesterday', '18 Dec'. */
+export function timeAgo(raw: string, now = new Date()): string {
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return raw
+  const min = Math.floor((now.getTime() - d.getTime()) / 60000)
+  if (min < 1) return 'Just now'
+  if (min < 60) return `${min} min ago`
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  if (d.getTime() >= midnight) return `${Math.floor(min / 60)} h ago`
+  if (d.getTime() >= midnight - 86_400_000) return 'Yesterday'
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
 /** 'Asha Rao <asha@x.example>' → 'Asha Rao' */
 export const senderName = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim() || from
 

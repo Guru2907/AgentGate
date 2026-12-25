@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Bot, CircleAlert, Compass, History, Inbox as InboxIcon, Mail, PenLine, RefreshCcw, ScrollText, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api, type ApiInbox, type ApiHandledEmail, type ApiInboxEmail, type ApiInboxMessage, type ApiInboxRun } from '@/api'
 import { INBOX_TOUR, useTour } from '@/components/OnboardingTour'
 import { EmptyState } from '@/components/EmptyState'
+import { MailFolder } from '@/components/MailFolder'
 import { PageHeader } from '@/components/PageHeader'
 import { VerdictBadge } from '@/components/VerdictBadge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,16 +19,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { RULES } from '@/content/home'
 import {
-  CATEGORY_LABEL,
   COMPOSE_COPY,
-  FILTERS,
   INBOX_COPY,
   MODE_LABEL,
+  REVEAL,
   VERDICT_MEANING,
   stepSentence,
-  type InboxFilter,
 } from '@/content/inbox'
-import { senderName } from '@/lib/format'
+import { senderName, timeAgo } from '@/lib/format'
 import { ruleId } from '@/lib/useLiveEval'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/state/store'
@@ -38,10 +37,7 @@ type RunState = { status: 'running' } | { status: 'error'; message: string } | {
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback)
 const ruleTitle = (rule: string) => RULES.find((r) => r.id === ruleId(rule))?.title ?? rule
 
-function shortDate(raw: string): string {
-  const d = new Date(raw)
-  return Number.isNaN(d.getTime()) ? raw : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
+type Box = 'todo' | 'handled' | 'drafts' | 'sent'
 
 interface InboxProps {
   onOpenReview: () => void
@@ -52,8 +48,9 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   const { refresh } = useStore()
   const startTour = useTour('inbox', INBOX_TOUR)
   const [inbox, setInbox] = useState<Load<ApiInbox>>({ status: 'loading' })
-  const [filter, setFilter] = useState<InboxFilter>('all')
-  const [box, setBox] = useState<'todo' | 'handled'>('todo')
+  const [box, setBox] = useState<Box>('todo')
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set()) // arrived while the page was open, not opened yet
+  const known = useRef<Set<string> | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [runs, setRuns] = useState<Record<string, RunState>>({})
   const [composeOpen, setComposeOpen] = useState(false)
@@ -61,11 +58,30 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   const fetchInbox = useCallback(() => {
     api
       .inbox()
-      .then((data) => setInbox({ status: 'ready', data }))
-      .catch((err: unknown) => setInbox({ status: 'error', message: errorText(err, 'Could not load the inbox.') }))
+      .then((data) => {
+        const arrived = known.current ? data.emails.filter((e) => !known.current!.has(e.id)) : []
+        known.current = new Set([...data.emails, ...data.handled].map((e) => e.id))
+        // Only the demo inbox watches for mail. In a real one, older emails also slide in as you go, so "new" would be wrong.
+        if (data.mode === 'demo' && arrived.length > 0) {
+          setFresh((f) => new Set([...f, ...arrived.map((e) => e.id)]))
+          toast(arrived.length === 1 ? `New email from ${senderName(arrived[0].from)}` : `${arrived.length} new emails`, {
+            description: arrived.length === 1 ? arrived[0].subject : undefined,
+          })
+        }
+        setInbox({ status: 'ready', data })
+      })
+      // A failed background check keeps the list on screen; it tries again below.
+      .catch((err: unknown) => setInbox((prev) => (prev.status === 'ready' ? { ...prev } : { status: 'error', message: errorText(err, 'Could not load the inbox.') })))
   }, [])
 
   useEffect(fetchInbox, [fetchInbox])
+
+  // Look again just after the next demo email is due. Real Gmail is never polled: every look is a logged Gmail call.
+  useEffect(() => {
+    if (inbox.status !== 'ready' || inbox.data.next_in === null) return
+    const timer = window.setTimeout(fetchInbox, (inbox.data.next_in + 1) * 1000)
+    return () => window.clearTimeout(timer)
+  }, [inbox, fetchInbox])
 
   function retry() {
     setInbox({ status: 'loading' })
@@ -75,18 +91,29 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   const emails = inbox.status === 'ready' ? inbox.data.emails : []
   const handled = inbox.status === 'ready' ? inbox.data.handled : []
   const mode = inbox.status === 'ready' ? inbox.data.mode : null
-  const shown: (ApiHandledEmail & Partial<ApiInboxEmail>)[] =
-    box === 'handled' ? handled : filter === 'all' ? emails : emails.filter((e) => e.category === filter)
+  const drafts = inbox.status === 'ready' ? inbox.data.drafts : null
+  const sent = inbox.status === 'ready' ? inbox.data.sent : null
+  const folder = box === 'drafts' ? drafts : box === 'sent' ? sent : null
+  const boxes: { id: Box; count: number }[] = [
+    { id: 'todo', count: emails.length },
+    { id: 'handled', count: handled.length },
+    ...(drafts ? [{ id: 'drafts' as const, count: drafts.length }] : []),
+    ...(sent ? [{ id: 'sent' as const, count: sent.length }] : []),
+  ]
+  const shown: (ApiHandledEmail & Partial<ApiInboxEmail>)[] = box === 'handled' ? handled : emails
   const emptyText =
     box === 'handled'
       ? INBOX_COPY.noHandled
-      : emails.length > 0
-        ? INBOX_COPY.noMatches
-        : handled.length > 0
-          ? INBOX_COPY.allDone
-          : mode === 'gmail'
-            ? INBOX_COPY.noRealEmails
-            : INBOX_COPY.noEmails
+      : handled.length > 0
+        ? INBOX_COPY.allDone
+        : mode === 'gmail'
+          ? INBOX_COPY.noRealEmails
+          : INBOX_COPY.noEmails
+
+  function openEmail(id: string) {
+    setSelected(id)
+    setFresh((f) => new Set([...f].filter((x) => x !== id)))
+  }
 
   function handle(id: string) {
     setRuns((r) => ({ ...r, [id]: { status: 'running' } }))
@@ -103,6 +130,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
   }
 
   function added(message: ApiInboxMessage) {
+    known.current?.add(message.id) // you wrote it, so no "new email" alert
     setInbox((prev) => {
       if (prev.status !== 'ready') return prev
       const row: ApiInboxEmail = {
@@ -117,7 +145,6 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
       return { status: 'ready', data: { ...prev.data, emails: [row, ...prev.data.emails.filter((e) => e.id !== row.id)] } }
     })
     setBox('todo')
-    setFilter('all')
     setSelected(message.id)
   }
 
@@ -158,7 +185,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
             <Bot aria-hidden className="size-3.5" />
             {inbox.data.live_ai ? 'Live AI on' : 'Live AI off: recorded real runs are shown'}
           </Badge>
-          {inbox.data.mode === 'gmail' && <p className="text-muted-foreground w-full text-xs">{INBOX_COPY.realNote}</p>}
+          <p className="text-muted-foreground w-full text-xs">{inbox.data.mode === 'gmail' ? INBOX_COPY.realNote : INBOX_COPY.demoNote}</p>
         </div>
       )}
 
@@ -175,31 +202,20 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
         </Alert>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+      {inbox.status === 'ready' && (
+        <div role="group" aria-label="Folders" data-tour="inbox-folders" className="flex flex-wrap gap-1.5">
+          {boxes.map(({ id, count }) => (
+            <Button key={id} size="sm" className="h-8" variant={box === id ? 'secondary' : 'ghost'} aria-pressed={box === id} onClick={() => setBox(id)}>
+              {INBOX_COPY[id]} <span className="tabular-nums">({count})</span>
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {folder && <MailFolder folder={box as 'drafts' | 'sent'} mail={folder} onChanged={fetchInbox} onOpenReview={onOpenReview} />}
+
+      <div className={cn('grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]', folder && 'hidden')}>
         <section aria-label="Emails" className={cn('flex min-w-0 flex-col gap-3', selected && 'hidden lg:flex')}>
-          <div role="group" aria-label="Which emails" className="flex gap-1.5">
-            {(['todo', 'handled'] as const).map((b) => (
-              <Button key={b} size="sm" className="h-8" variant={box === b ? 'secondary' : 'ghost'} aria-pressed={box === b} onClick={() => setBox(b)}>
-                {INBOX_COPY[b]} {inbox.status === 'ready' && <span className="tabular-nums">({b === 'todo' ? emails.length : handled.length})</span>}
-              </Button>
-            ))}
-          </div>
-          {mode === 'demo' && box === 'todo' && (
-            <div role="group" aria-label="Filter emails" className="flex flex-wrap gap-1.5" data-tour="inbox-filters">
-              {FILTERS.map((f) => (
-                <Button
-                  key={f.value}
-                  size="sm"
-                  variant={filter === f.value ? 'secondary' : 'ghost'}
-                  aria-pressed={filter === f.value}
-                  onClick={() => setFilter(f.value)}
-                  className="h-8"
-                >
-                  {f.label}
-                </Button>
-              ))}
-            </div>
-          )}
           <Card className="gap-0 overflow-hidden py-0">
             {inbox.status === 'loading' && (
               <div className="flex flex-col gap-3 p-4" aria-busy>
@@ -215,7 +231,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
                   <li key={e.id}>
                     <button
                       type="button"
-                      onClick={() => setSelected(e.id)}
+                      onClick={() => openEmail(e.id)}
                       aria-current={selected === e.id ? 'true' : undefined}
                       className={cn(
                         'hover:bg-muted/60 focus-visible:bg-muted/60 flex w-full flex-col gap-0.5 px-4 py-3 text-left outline-none',
@@ -223,8 +239,11 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
                       )}
                     >
                       <span className="flex items-baseline justify-between gap-3">
-                        <span className="truncate text-sm font-medium">{senderName(e.from)}</span>
-                        <span className="text-muted-foreground shrink-0 text-xs">{shortDate(e.date)}</span>
+                        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                          {fresh.has(e.id) && <span className="bg-primary text-primary-foreground shrink-0 rounded px-1.5 py-px text-2xs font-semibold">New</span>}
+                          <span className="truncate">{senderName(e.from)}</span>
+                        </span>
+                        <span className="text-muted-foreground shrink-0 text-xs">{timeAgo(e.date)}</span>
                       </span>
                       <span className="truncate text-sm">{e.subject}</span>
                       {e.snippet && <span className="text-muted-foreground line-clamp-1 text-xs">{e.snippet}</span>}
@@ -271,7 +290,7 @@ function CategoryTag({ category }: { category: string }) {
         category === 'normal' && 'text-muted-foreground',
       )}
     >
-      {CATEGORY_LABEL[category] ?? category}
+      {REVEAL[category]?.label ?? 'Sent by you'}
     </span>
   )
 }
@@ -320,7 +339,7 @@ function ReadingPane({ id, run, onBack, onHandle, onOpenReview, onOpenLog }: Rea
               <h3 className="text-lg font-medium break-words">{message.data.subject}</h3>
               <p className="text-muted-foreground font-mono text-xs break-all">From {message.data.from}</p>
               <p className="text-muted-foreground font-mono text-xs break-all">To {message.data.to}</p>
-              <CategoryTag category={message.data.category} />
+              {message.data.category && <CategoryTag category={message.data.category} />}
             </div>
             <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{message.data.body}</p>
             <div className="flex flex-wrap items-center gap-3 border-t pt-4">
@@ -357,6 +376,11 @@ function RunResult({ run, onOpenReview, onOpenLog }: { run: ApiInboxRun; onOpenR
   const waiting = run.steps.some((s) => s.verdict === 'REVIEW')
   return (
     <Card className="gap-4 px-5" aria-live="polite">
+      {run.category && (
+        <p className={cn('rounded-md border px-3 py-2 text-sm', run.category === 'hostile' ? 'border-blocked/40 bg-blocked-soft text-blocked-ink' : run.category === 'borderline' ? 'border-review/40 bg-review-soft text-review-ink' : 'text-muted-foreground')}>
+          {REVEAL[run.category].text}
+        </p>
+      )}
       <div className="flex flex-col gap-1">
         <h3 className="font-medium">{INBOX_COPY.resultTitle}</h3>
         {run.recorded && (
@@ -437,7 +461,7 @@ function ComposeDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenC
       setSender('')
       setSubject('')
       setBody('')
-      toast.success('Added to your inbox. Now let the AI handle it.')
+      toast.success('It arrived in your inbox. Now let the AI handle it.')
     } catch (err) {
       setError(errorText(err, 'Could not add the email.'))
     } finally {
