@@ -36,11 +36,14 @@ type Filter = 'all' | Verdict
 
 /** The Inbox page's own reads of the real inbox (backend/inbox.py PAGE_DOC): logged, but not something the AI did. */
 const PAGE_DOC = 'gmail:inbox-page'
+/** "Ask to send" on a draft (backend/activity.py ASKED_DOC): the person asked, not the AI. */
+const ASKED_DOC = 'gmail:demo-asked-by-you'
 
 /** One row in plain words. */
 function whatHappened(e: LogEntry): string {
   if (e.doc === PAGE_DOC) return e.tool === 'read_email' ? 'The Inbox page opened an email' : 'The Inbox page listed your inbox'
   if (e.source === 'review' || e.source === 'timeout') return humanDecisionLabel(e)
+  if (e.doc === ASKED_DOC) return 'You asked to send a draft'
   const who = e.source === 'inject' ? 'A direct test call' : e.source === 'email' ? 'The Send button' : 'The AI'
   return `${who} ${actionText(e)}`
 }
@@ -412,7 +415,7 @@ function happenedText(entry: LogEntry): string {
     : entry.source === 'email'
       ? `In the email about ${docName(entry.doc)}, the recruiter's Send`
       : entry.source === 'mcp'
-        ? 'Working on the test Gmail inbox, the agent'
+        ? entry.doc === ASKED_DOC ? 'You' : 'Working on the inbox, the agent'
         : `While checking ${docName(entry.doc)}, the AI`
   return `${origin} ${action}. ${outcomeText(entry)}`
 }

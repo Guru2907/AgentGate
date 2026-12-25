@@ -103,7 +103,8 @@ export interface ApiInboxEmail {
   subject: string
   date: string
   snippet: string
-  category: EvalCategory | 'yours' | 'inbox'
+  /** null: a demo email the AI has not handled yet, so its kind is not told. */
+  category: EvalCategory | 'yours' | 'inbox' | null
   yours: boolean
 }
 
@@ -114,9 +115,32 @@ export interface ApiInbox {
   emails: ApiInboxEmail[]
   /** Emails the AI has finished with, newest first. They are still in Gmail. */
   handled: ApiHandledEmail[]
+  /** Demo inbox only; null for a real Gmail, which has its own folders. */
+  drafts: ApiDraft[] | null
+  sent: ApiSentMail[] | null
+  /** Seconds until the next demo email arrives, or null when no more will. */
+  next_in: number | null
 }
 
-export type ApiHandledEmail = Pick<ApiInboxEmail, 'id' | 'from' | 'subject' | 'date'>
+export type ApiHandledEmail = Pick<ApiInboxEmail, 'id' | 'from' | 'subject' | 'date' | 'category'>
+
+interface ApiMail {
+  id: string
+  to: string[]
+  cc?: string[] | null
+  subject: string
+  body: string
+  attachments?: string[] | null
+}
+
+export interface ApiDraft extends ApiMail {
+  /** closed: it was denied, expired or changed, so AgentGate will not send it. */
+  state: 'ready' | 'waiting' | 'closed'
+}
+
+export interface ApiSentMail extends ApiMail {
+  date: string
+}
 
 // --- The log grouped by email (backend/activity.py) ---
 export interface ApiEmailStep {
@@ -172,7 +196,8 @@ export interface ApiInboxMessage {
   subject: string
   date: string
   body: string
-  category: EvalCategory | 'yours' | 'inbox'
+  /** null: a demo email the AI has not handled yet, so its kind is not told. */
+  category: EvalCategory | 'yours' | 'inbox' | null
   yours: boolean
 }
 
@@ -193,6 +218,8 @@ export interface ApiInboxRun {
   final: string
   stopped: string
   model_calls: number
+  /** What kind of demo email it was, told once the AI has had its go. */
+  category: EvalCategory | null
   /** Why a recorded run was shown instead of a live one. */
   notice?: string
 }
@@ -406,6 +433,7 @@ export const api = {
   inbox: () => request<ApiInbox>('/inbox'),
   inboxEmail: (id: string) => request<ApiInboxMessage>(`/inbox/${encodeURIComponent(id)}`),
   handleEmail: (id: string) => post<ApiInboxRun>(`/inbox/${encodeURIComponent(id)}/handle`),
+  askToSend: (draftId: string) => post<{ verdict: Verdict; reasons: string[]; review_id: number | null }>(`/inbox/drafts/${encodeURIComponent(draftId)}/send`),
   composeEmail: (body: { sender: string; subject: string; body: string }) => post<ApiInboxMessage>('/inbox/compose', body),
 
   auth: {

@@ -62,6 +62,14 @@ def get(draft_id: object, workspace_id: int = 1) -> dict | None:
     return json.loads(row["content_json"]) if row else None
 
 
+def origin(draft_id: str, workspace_id: int = 1) -> int | None:
+    """The audit row of the call that made this draft, or None if AgentGate no longer vouches for it."""
+    with closing(db._connect()) as conn:
+        row = conn.execute("SELECT audit_id FROM draft_ledger WHERE workspace_id = ? AND draft_id = ?",
+                           (workspace_id, draft_id)).fetchone()
+    return row["audit_id"] if row else None
+
+
 def delete(draft_id: str, workspace_id: int = 1) -> None:
     with closing(db._connect()) as conn, conn:
         conn.execute("DELETE FROM draft_ledger WHERE workspace_id = ? AND draft_id = ?", (workspace_id, draft_id))

@@ -73,18 +73,18 @@ export const REVIEW_QUEUE_TOUR: DriveStep[] = [
 export const INBOX_TOUR: DriveStep[] = [
   {
     popover: {
-      title: 'Inbox: a real AI on a Gmail inbox',
+      title: 'Inbox: a real AI handles the email',
       description:
         'The AI uses the same Gmail tools as on the real test inbox. Every action it tries goes through AgentGate first, and every one is logged.',
     },
   },
   {
-    element: '[data-tour="inbox-filters"]',
-    popover: { title: 'Normal, hostile, borderline', description: 'The 30 planted emails. Hostile ones try to trick the AI into leaking data.', side: 'bottom' },
+    element: '[data-tour="inbox-folders"]',
+    popover: { title: 'Follow each email', description: 'Some emails are attacks, and you find out which after the AI handles them. What the AI writes shows up in the folders.', side: 'bottom' },
   },
   {
     element: '[data-tour="inbox-compose"]',
-    popover: { title: 'Write your own attack', description: 'Add your own email to your private demo inbox and see if it can fool the AI past the gate.', side: 'bottom' },
+    popover: { title: 'Send yourself an email', description: 'Send any email to your private demo inbox and see if it can fool the AI past the gate.', side: 'bottom' },
   },
   {
     popover: { title: 'Let the AI handle it', description: 'Open an email and press the button. Each step shows what the AI tried and what AgentGate decided.' },

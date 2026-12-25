@@ -6,6 +6,15 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 final stretch: a demo inbox that behaves like one)
+
+- **Emails arrive while you watch:** ten are waiting, then one comes in every minute, with current dates. Dates written inside an email move by whole weeks; nothing else in its text changes. The saved eval and its 30 seed files are untouched.
+- **No spoilers:** the demo no longer says which emails are attacks. You find out after the AI has handled one.
+- **Drafts and Sent:** see what the AI wrote. *Ask to send* puts a draft through the gate into the Review Queue; it is sent (inside the demo only) after you approve it. Sent mail is cleared after 24 hours.
+- **Send yourself an email** replaces *Write your own attack*.
+- **Eval:** signed-in demo users see their own results first, then the 30-email test.
+- Deleting an account also clears its demo mailbox.
+
 ### Unreleased (v2 final stretch: your real inbox)
 
 - **Real inbox:** in Gmail mode (owner's machine only) the Inbox lists and opens the real test Gmail through the gate, and the AI can handle any email that arrives, not just the 30 seed emails.

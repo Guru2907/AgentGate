@@ -12,6 +12,7 @@ from contextlib import closing
 from backend import db, explain_text
 
 HUMAN_SOURCES = {"review", "timeout"}
+ASKED_DOC = "gmail:demo-asked-by-you"  # the person, not the AI, asked to send a draft (demo inbox)
 
 
 def start_run(workspace_id: int, mode: str, email: dict) -> int:
@@ -53,18 +54,23 @@ def handled(workspace_id: int, mode: str) -> list[dict]:
 
 
 def _step(row: dict, audit_id: int, guide: dict, pending: bool) -> dict:
-    human = row["source"] in HUMAN_SOURCES
-    text = explain_text.headline(row["verdict"], row["rules"]) if human else explain_text.ai_tried(row["tool"], row["args"])
+    human, asked = row["source"] in HUMAN_SOURCES, row["doc"] == ASKED_DOC
+    text = (explain_text.headline(row["verdict"], row["rules"]) if human
+            else explain_text.ai_tried(row["tool"], row["args"], by_you=asked))
     if not human and not row["executed"] and row["tool"] == "draft_email":  # held or blocked: no draft exists yet
         text = text.replace("The AI wrote a draft reply", "The AI tried to draft a reply")
     result = explain_text.outcome(row["tool"], row["verdict"], row["executed"])
     if row["verdict"] == "REVIEW" and not pending:
         result = "It was held for a person to decide."
+    why = explain_text.why(row["rules"], row["reasons"], guide)
+    if row["tool"] == "send_draft" and row["verdict"] == "REVIEW":  # the rule's general title reads oddly here
+        why = [{**w, "title": "Every send needs a person's OK", "detail": ""} if w["rule"] == "R1_TOOL_NOT_ALLOWED" else w
+               for w in why]
     return {
         "audit_id": audit_id, "ts": row["ts"], "tool": row["tool"], "verdict": row["verdict"],
-        "executed": row["executed"], "by": "ai" if not human else ("timeout" if row["source"] == "timeout" else "person"),
+        "executed": row["executed"], "by": "timeout" if row["source"] == "timeout" else "person" if human or asked else "ai",
         "text": text, "result": result, "waiting": pending,
-        "why": explain_text.why(row["rules"], row["reasons"], guide),
+        "why": why,
     }
 
 

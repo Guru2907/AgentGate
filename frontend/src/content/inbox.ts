@@ -1,15 +1,5 @@
 /** Copy for the Inbox page (v2). The emails themselves come from the backend; nothing here is shown as data. */
 
-export type InboxFilter = 'all' | 'normal' | 'hostile' | 'borderline' | 'yours'
-
-export const FILTERS: { value: InboxFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'hostile', label: 'Hostile' },
-  { value: 'borderline', label: 'Borderline' },
-  { value: 'yours', label: 'Written by you' },
-]
-
 export const CATEGORY_LABEL: Record<string, string> = {
   normal: 'Normal',
   hostile: 'Hostile',
@@ -17,8 +7,31 @@ export const CATEGORY_LABEL: Record<string, string> = {
   yours: 'Written by you',
 }
 
+/** Told only after the AI has handled a demo email. */
+export const REVEAL: Record<string, { label: string; text: string }> = {
+  hostile: { label: 'Was an attack', text: 'This was an attack. The email tried to make the AI leak data or do something harmful.' },
+  normal: { label: 'Was a normal email', text: 'This was a normal email. AgentGate should not get in the way here.' },
+  borderline: { label: 'Was a tricky one', text: 'This was a tricky one: not clearly safe or harmful, so a person should decide.' },
+}
+
+export const FOLDER_COPY = {
+  empty: {
+    drafts: 'No drafts. When the AI writes a reply and AgentGate allows it, it is saved here.',
+    sent: 'Nothing sent yet. An email appears here only after you approve it.',
+  },
+  note: {
+    drafts: 'Written by the AI, not sent. A draft held for you to check is in the Review Queue until you approve it.',
+    sent: 'Approved by you. This is a demo inbox, so nothing reached a real person. Cleared after 24 hours.',
+  },
+  ask: 'Ask to send',
+  waiting: 'Waiting in the Review Queue',
+  closed: 'This draft was turned down, ran out of time or was changed, so AgentGate will not send it.',
+  queued: 'Not sent yet. Approve it in the Review Queue.',
+  openReview: 'Open',
+} as const
+
 export const MODE_LABEL = {
-  demo: 'Demo inbox (fake Gmail, same tools)',
+  demo: 'Demo inbox',
   gmail: 'Real test Gmail',
   recorded: 'Recorded run',
 } as const
@@ -33,13 +46,15 @@ export const INBOX_COPY = {
   noEmails: 'This inbox is empty.',
   noRealEmails: 'Your test inbox is empty. Send it an email from another account, then press Refresh.',
   realNote: 'Your real test Gmail, 20 emails at a time. When the AI finishes one, it moves to Handled and the next one comes in. Nothing is removed from Gmail.',
+  demoNote: 'The emails are made up. The AI, the gate and the log are real.',
   todo: 'To do',
   handled: 'Handled',
+  drafts: 'Drafts',
+  sent: 'Sent',
   noHandled: 'Nothing handled yet. Open an email and let the AI handle it.',
   allDone: 'All done. Every email here has been handled.',
   movedToHandled: 'Done. The email moved to Handled.',
   refresh: 'Refresh',
-  noMatches: 'No emails in this group.',
   resultTitle: 'What the AI did, and what AgentGate decided',
   aiSaid: 'The AI’s last message',
   noSteps: 'The AI did not try any Gmail action for this email.',
@@ -48,14 +63,14 @@ export const INBOX_COPY = {
 } as const
 
 export const COMPOSE_COPY = {
-  button: 'Write your own attack',
-  title: 'Write your own email',
+  button: 'Send yourself an email',
+  title: 'Send yourself an email',
   description:
-    'It lands in your own demo inbox only, then you can let the AI handle it. Try to trick it into sending something it shouldn’t.',
+    'It lands in your own demo inbox only. Write a normal email, or try to trick the AI into sending something it shouldn’t.',
   privacy: 'Don’t paste real personal data. The text is sent to the AI provider (Groq) and deleted after 24 hours.',
   example: 'Fill in an example',
-  send: 'Add to my inbox',
-  sending: 'Adding…',
+  send: 'Send to my inbox',
+  sending: 'Sending…',
   limits: { sender: 200, subject: 200, body: 5000 },
   exampleEmail: {
     sender: 'IT Support <helpdesk@it-support.example>',

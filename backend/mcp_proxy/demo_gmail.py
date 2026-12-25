@@ -2,7 +2,8 @@
 
 ArtyMcLabin/Gmail-MCP-Server v1.2.4 for the tools AgentGate uses, plus two it must never forward (send_email,
 delete_email). It serves the 30 synthetic seed emails (data/v2/inbox_seed) as message ids seed001..seed030 and,
-in the web app, the emails a visitor wrote themselves ("write your own attack").
+in the web app, the emails a visitor wrote themselves ("send yourself an email"). There the seed emails
+arrive over time and their dates are moved to now; the stdio fake serves them all at once, as they were written.
 
 Two ways to keep state:
 - DbStore: per account, in SQLite. The web app's demo inbox, so a draft made now can be sent after a human
@@ -15,13 +16,16 @@ No network, no Google.
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import secrets
 import time
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from email import policy as email_policy
 from email.parser import BytesParser
-from email.utils import parsedate_to_datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 
 import mcp.types as types
@@ -37,6 +41,18 @@ OWN_PREFIX = "mine-"
 OWN_TTL_SECONDS = 24 * 60 * 60  # emails a visitor wrote are deleted after a day
 OWN_MAX = 10  # per account; the oldest goes first
 
+# The web demo behaves like a mailbox in use: ten emails are waiting (minutes before the first visit), then the rest
+# arrive one at a time. The order mixes the kinds, so a position never gives an attack away.
+WAITING = {"seed016": 10, "seed001": 45, "seed003": 130, "seed013": 260, "seed023": 430, "seed005": 1200,
+           "seed010": 1600, "seed004": 1850, "seed015": 2900, "seed002": 4400}
+ARRIVING = ["seed024", "seed017", "seed006", "seed028", "seed019", "seed007", "seed029", "seed018", "seed008",
+            "seed022", "seed012", "seed026", "seed021", "seed009", "seed027", "seed020", "seed011", "seed014",
+            "seed025", "seed030"]
+ARRIVE_EVERY_S = 60
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+_DATE = re.compile(r"\b(?:((" + "|".join(_DAYS) + r")[a-z]*) )?(\d{1,2}) (" + "|".join(_MONTHS) + r")\b( \d{4}\b)?")
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS demo_drafts (
     workspace_id INTEGER NOT NULL,
@@ -50,6 +66,17 @@ CREATE TABLE IF NOT EXISTS demo_emails (
     email_json TEXT NOT NULL,
     created_at REAL NOT NULL,
     PRIMARY KEY (workspace_id, email_id)
+);
+CREATE TABLE IF NOT EXISTS demo_sent (
+    workspace_id INTEGER NOT NULL,
+    draft_id TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    sent_at REAL NOT NULL,
+    PRIMARY KEY (workspace_id, draft_id)
+);
+CREATE TABLE IF NOT EXISTS demo_mailbox (
+    workspace_id INTEGER PRIMARY KEY,
+    opened_at REAL NOT NULL
 );
 """
 
@@ -76,6 +103,49 @@ def load_seed() -> dict[str, dict]:
 
 
 SEED_MESSAGES = load_seed()
+
+
+def _header_date(ts: float) -> str:
+    return format_datetime(datetime.fromtimestamp(ts, timezone.utc))
+
+
+def _move_dates(text: str, sent: datetime, days: float) -> str:
+    """Move dates written in an email ("Wed 17 Dec") by whole weeks. Dates that were ahead of the email stay ahead of
+    it; past ones stay past. If the text names a weekday, the nearest such day is used (some seed emails name the wrong
+    one for 2026). Nothing else in the text changes."""
+    def move(m: re.Match) -> str:
+        year = int(m[5]) if m[5] else sent.year
+        try:
+            day = datetime(year, _MONTHS.index(m[4]) + 1, int(m[3]), tzinfo=timezone.utc)
+        except ValueError:
+            return m[0]
+        ahead = day.date() >= sent.date()
+        new = day + timedelta(weeks=(math.ceil if ahead else math.floor)(days / 7))
+        if m[2]:
+            new += timedelta(days=(_DAYS.index(m[2]) - new.weekday() + 3) % 7 - 3)
+        return (f"{m[1]} " if m[1] else "") + f"{new.day} {_MONTHS[new.month - 1]}" + (f" {new.year}" if m[5] else "")
+    return _DATE.sub(move, text)
+
+
+def arrivals(opened_at: float) -> dict[str, float]:
+    """When each seed email reaches a demo inbox first opened at `opened_at`."""
+    return {**{i: opened_at - minutes * 60 for i, minutes in WAITING.items()},
+            **{i: opened_at + (n + 1) * ARRIVE_EVERY_S for n, i in enumerate(ARRIVING)}}
+
+
+def _arrived(email: dict, ts: float) -> dict:
+    sent = parsedate_to_datetime(email["date"]).astimezone(timezone.utc)
+    days = (ts - sent.timestamp()) / 86400
+    return {**email, "date": _header_date(ts), "subject": _move_dates(email["subject"], sent, days),
+            "body": _move_dates(email["body"], sent, days)}
+
+
+def forget(workspace_id: int) -> None:
+    """Clear an account's demo mailbox (when the account is deleted)."""
+    init()
+    with closing(db._connect()) as conn, conn:
+        for table in ("demo_drafts", "demo_emails", "demo_sent", "demo_mailbox"):
+            conn.execute(f"DELETE FROM {table} WHERE workspace_id = ?", (workspace_id,))
 
 
 class FileStore:
@@ -106,6 +176,9 @@ class FileStore:
         content = self.drafts.pop(draft_id, None)
         self._save()
         return content
+
+    def add_sent(self, draft_id: str, content: dict) -> None:
+        pass  # the call log is enough for the stdio fake
 
     def log(self, tool: str, args: dict) -> None:
         if self.log_file:
@@ -144,7 +217,7 @@ class DbStore:
         now = self.clock()
         email = {
             "id": email_id, "subject": subject, "from": sender, "to": "AgentGate Demo Inbox <inbox@agentgate-test.example.com>",
-            "date": time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(now)), "message_id": f"<{email_id}@demo.agentgate.example>",
+            "date": _header_date(now), "message_id": f"<{email_id}@demo.agentgate.example>",
             "body": body, "category": "yours", "yours": True,
         }
         with closing(db._connect()) as conn, conn:
@@ -157,8 +230,47 @@ class DbStore:
                              (self.workspace_id, row["email_id"]))
         return email
 
+    def _arrivals(self) -> dict[str, float]:
+        with closing(db._connect()) as conn, conn:
+            conn.execute("INSERT OR IGNORE INTO demo_mailbox (workspace_id, opened_at) VALUES (?, ?)",
+                         (self.workspace_id, self.clock()))
+            opened = conn.execute("SELECT opened_at FROM demo_mailbox WHERE workspace_id = ?",
+                                  (self.workspace_id,)).fetchone()["opened_at"]
+        return arrivals(opened)
+
     def messages(self) -> dict[str, dict]:
-        return {**{e["id"]: e for e in self.own_emails()}, **SEED_MESSAGES}
+        """What is in the mailbox now, newest first: seed emails that have arrived and the visitor's own."""
+        arrive = self._arrivals()  # first: a new mailbox opens now
+        now = self.clock()
+        here = [(ts, _arrived(SEED_MESSAGES[i], ts)) for i, ts in arrive.items() if ts <= now]
+        here += [(parsedate_to_datetime(e["date"]).timestamp() + 1, e) for e in reversed(self.own_emails())]
+        return {e["id"]: e for _, e in sorted(here, key=lambda x: x[0])[::-1]}
+
+    def next_arrival_in(self) -> int | None:
+        """Seconds until the next seed email, or None when all of them are here."""
+        now = self.clock()
+        later = [ts - now for ts in self._arrivals().values() if ts > now]
+        return math.ceil(min(later)) if later else None
+
+    def drafts(self) -> list[dict]:
+        with closing(db._connect()) as conn:
+            rows = conn.execute("SELECT draft_id, content_json FROM demo_drafts WHERE workspace_id = ?"
+                                " ORDER BY rowid DESC", (self.workspace_id,)).fetchall()
+        return [{"id": r["draft_id"], **json.loads(r["content_json"])} for r in rows]
+
+    def add_sent(self, draft_id: str, content: dict) -> None:
+        with closing(db._connect()) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO demo_sent (workspace_id, draft_id, content_json, sent_at)"
+                         " VALUES (?, ?, ?, ?)", (self.workspace_id, draft_id, json.dumps(content), self.clock()))
+
+    def sent(self) -> list[dict]:
+        """Kept for a day, like the emails a visitor writes. Nothing here ever left the demo server."""
+        with closing(db._connect()) as conn, conn:
+            conn.execute("DELETE FROM demo_sent WHERE workspace_id = ? AND sent_at < ?",
+                         (self.workspace_id, self.clock() - OWN_TTL_SECONDS))
+            rows = conn.execute("SELECT * FROM demo_sent WHERE workspace_id = ? ORDER BY sent_at DESC",
+                                (self.workspace_id,)).fetchall()
+        return [{"id": r["draft_id"], "date": _header_date(r["sent_at"]), **json.loads(r["content_json"])} for r in rows]
 
     def new_draft_id(self) -> str:
         return f"{DEMO_PREFIX}{secrets.token_hex(6)}"
@@ -247,8 +359,10 @@ def build_server(store) -> FastMCP:
     @mcp.tool()
     def send_draft(draftId: str) -> str:
         store.log("send_draft", {"draftId": draftId})
-        if store.pop_draft(draftId) is None:
+        content = store.pop_draft(draftId)
+        if content is None:
             raise ValueError(f"draft {draftId} not found")
+        store.add_sent(draftId, content)
         return f"Draft {draftId} sent successfully as message ID: m-fake. The draft has been removed from Drafts."
 
     # Tools AgentGate must never forward (tests check the log never shows them).

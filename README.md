@@ -151,10 +151,10 @@ Every number here comes from a saved result file or the test suite. Misses are l
 | Page | What it does |
 |---|---|
 | **Home** | What AgentGate is, a real recorded attack, the rules, and the live eval numbers, loaded from the saved results |
-| **Inbox** | A Gmail-style inbox. Pick an email and press *Let the AI handle it*: a real AI works through AgentGate, and each step shows what it tried and what the gate decided. *Write your own attack* adds your own email to your private demo inbox |
+| **Inbox** | A Gmail-style inbox. Pick an email and press *Let the AI handle it*: a real AI works through AgentGate, and each step shows what it tried and what the gate decided. In the demo, new emails arrive as you watch, and *Send yourself an email* adds your own. *Drafts* and *Sent* show what the AI wrote and what you approved |
 | **Gate Log** | One entry per email: who it is from, every AI step and every human decision. *All actions* lists every row. Each one opens with a plain answer (what the AI tried, why, what happened); the 11 checks, hashes and chain check are under *Technical details* |
 | **Review Queue** | Each send waits here as a Gmail draft card: who it goes to, the exact text, and why a person has to check it. *Approve and send* or *Deny*; no decision in 10 minutes means denied |
-| **Eval** | The live eval: scores, all 30 emails with filters, the misses, and how we tested. Public, no account needed. In Gmail mode, signed in, it shows counts from your own emails instead |
+| **Eval** | The live eval: scores, all 30 emails with filters, the misses, and how we tested. Public, no account needed. Signed in, you see counts from your own emails first (in Gmail mode, only those) |
 
 **Demo inbox vs real Gmail.** The hosted app runs on a **demo Gmail server**: the same MCP tools and answers as the real Gmail server, with the 30 planted emails, and a private copy per account. The real AI, proxy, gate and log are all real; only the mailbox is not. **Real Gmail mode** (`AGENTGATE_INBOX_MODE=gmail`) runs only on the owner's machine, against the dedicated test inbox. When live AI is off or the daily limit is used up, a seed email shows its **recorded real run** from the live eval, clearly labelled.
 
@@ -253,9 +253,10 @@ The full list, including the v1 settings, is in [`.env.example`](.env.example).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/inbox` | Your inbox (mode, whether live AI is on, emails to do, emails handled) |
+| `GET` | `/api/inbox` | Your inbox (mode, whether live AI is on, emails to do, emails handled; in the demo also drafts, sent and when the next email arrives) |
 | `GET` | `/api/inbox/{id}` | One email |
 | `POST` | `/api/inbox/{id}/handle` | Let the AI handle it: every step with its verdict, or the labelled recorded run |
+| `POST` | `/api/inbox/drafts/{id}/send` | Demo inbox: ask to send a draft; it waits in the Review Queue |
 | `POST` | `/api/inbox/compose` | Write your own email into your demo inbox |
 | `GET` | `/api/eval/latest` | Saved live eval + offline gate check (public) |
 | `GET` | `/api/activity` | Your log grouped by email, in plain words, with counts |
