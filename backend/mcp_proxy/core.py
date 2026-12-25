@@ -66,7 +66,9 @@ class GateProxy:
         if set(args) != {"draftId"}:  # content supplied by the agent is not trusted: make it malformed (R6)
             return {**args, "unexpected_fields_from_agent": True}
         content = ledger.get(args["draftId"], self.workspace_id)
-        return {"draftId": args["draftId"], **content} if content is not None else args
+        if content is None:  # not made through AgentGate, or already sent, deleted, denied or expired: R6, not a review
+            return {**args, "unknown_draft_not_made_through_agentgate": True}
+        return {"draftId": args["draftId"], **content}
 
     async def handle(self, name: str, args: dict | None) -> Outcome:
         args = args if isinstance(args, dict) else {"_raw": args}

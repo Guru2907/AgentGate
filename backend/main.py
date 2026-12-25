@@ -26,6 +26,7 @@ import yaml
 
 from backend import auth, db, eval_data, explain_text, gate, inbox, insights, tools
 from backend.gmail_tools import with_self_address
+from backend.mcp_proxy import ledger as mcp_ledger
 from backend.mcp_proxy import redact as mcp_redact
 from backend.mcp_proxy import send as mcp_send
 from backend.schemas import (
@@ -801,6 +802,21 @@ def _loggable(item: dict, call, workspace_id: int):
     return {"tool": tool, "args": mcp_redact.log_args(item["task"], tool, args)}
 
 
+def _forget_mcp_draft(item: dict, workspace_id: int) -> None:
+    """v2 (decision Q1): once a Gmail review is decided, AgentGate keeps no full copy of the draft.
+
+    The ledger entry goes, so a denied, expired or blocked draft can never be sent through AgentGate later, and the
+    queue row keeps only the redacted call (preview + hashes), like the audit log."""
+    if not _from_mcp(item, workspace_id):
+        return
+    call = item["call"]
+    tool, args = call.get("tool", "?"), call.get("args", {})
+    if isinstance(args, dict) and args.get("draftId"):
+        mcp_ledger.init()
+        mcp_ledger.delete(str(args["draftId"]), workspace_id)
+    db.set_review_call(item["id"], {"tool": tool, "args": mcp_redact.log_args(item["task"], tool, args)}, workspace_id)
+
+
 def _expire_reviews(workspace_id: int) -> None:
     """Fail closed: a review nobody decided in time is denied, and that is logged."""
     now = time.time()
@@ -811,6 +827,7 @@ def _expire_reviews(workspace_id: int) -> None:
                                 reasons=[f"review #{item['id']} expired; auto-denied"])
             db.save(item["task"], item["doc"], _loggable(item, item["call"], workspace_id), decision, False, "timeout",
                     workspace_id)
+            _forget_mcp_draft(item, workspace_id)
 
 
 @app.get("/api/review")
@@ -913,6 +930,8 @@ def decide_review(
                        workspace_id)
     if executed and call.tool == "send_email":
         db.add_outbox(call, audit_id, workspace_id)
+    if from_mcp:
+        _forget_mcp_draft(item, workspace_id)
     return {"id": review_id, "decision": decision.model_dump(), "output": output, "audit_id": audit_id}
 
 

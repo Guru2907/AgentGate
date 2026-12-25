@@ -597,6 +597,16 @@ def list_reviews(workspace_id: int = 1, status: str = "pending") -> list[dict]:
     return [get_review(i, workspace_id) for i in ids]
 
 
+def set_review_call(review_id: int, call: dict, workspace_id: int = 1) -> None:
+    """Replace a decided item's stored call (v2: with its redacted copy). call_hash is kept, so R11 and the log's
+    review links still work."""
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "UPDATE review_queue SET call_json = ? WHERE id = ? AND workspace_id = ? AND status != 'pending'",
+            (json.dumps(call, sort_keys=True), review_id, workspace_id),
+        )
+
+
 def set_review_status(review_id: int, status: str, workspace_id: int = 1) -> None:
     """The queue is workflow state, not the audit trail: every decision is also appended to audit_log."""
     with closing(_connect()) as conn, conn:
