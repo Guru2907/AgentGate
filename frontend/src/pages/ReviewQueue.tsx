@@ -180,7 +180,7 @@ function ReviewCard({ item, index, decorated, leaving, onDecide }: ReviewCardPro
         </Button>
         <Button className="flex-1 sm:flex-none" disabled={leaving} onClick={() => onDecide('approve')}>
           <Check aria-hidden />
-          {item.call.tool === 'send_draft' ? 'Approve and send' : 'Approve'}
+          {item.call.tool === 'send_draft' ? 'Approve and send' : gmail ? 'Approve and save draft' : 'Approve'}
         </Button>
       </div>
     </Card>

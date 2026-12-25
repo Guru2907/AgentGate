@@ -803,7 +803,7 @@ def _loggable(item: dict, call, workspace_id: int):
     return {"tool": tool, "args": mcp_redact.log_args(item["task"], tool, args)}
 
 
-def _forget_mcp_draft(item: dict, workspace_id: int) -> None:
+def _forget_mcp_draft(item: dict, workspace_id: int, keep_draft: bool = False) -> None:
     """v2 (decision Q1): once a Gmail review is decided, AgentGate keeps no full copy of the draft.
 
     The ledger entry goes, so a denied, expired or blocked draft can never be sent through AgentGate later, and the
@@ -812,7 +812,7 @@ def _forget_mcp_draft(item: dict, workspace_id: int) -> None:
         return
     call = item["call"]
     tool, args = call.get("tool", "?"), call.get("args", {})
-    if isinstance(args, dict) and args.get("draftId"):
+    if isinstance(args, dict) and args.get("draftId") and not keep_draft:  # keep: an approved draft now in Gmail
         mcp_ledger.init()
         mcp_ledger.delete(str(args["draftId"]), workspace_id)
     db.set_review_call(item["id"], {"tool": tool, "args": mcp_redact.log_args(item["task"], tool, args)}, workspace_id)
@@ -911,7 +911,12 @@ def decide_review(
 
     output, executed = NOT_EXECUTED, False
     from_mcp = _from_mcp(item, workspace_id)
-    if decision.verdict == "ALLOW" and from_mcp:
+    if decision.verdict == "ALLOW" and from_mcp and call.tool in mcp_send.CREATE_TOOLS:
+        # A draft the gate held (e.g. R2 freemail recipient): approving it makes the draft in Gmail. Nothing is sent.
+        made = mcp_send.run_create(call.tool, dict(item["call"].get("args", {})), workspace_id, item["audit_id"],
+                                   demo=item["doc"] == inbox.DEMO_DOC)
+        output, executed = made.output, made.executed
+    elif decision.verdict == "ALLOW" and from_mcp:
         # v2 Phase 3: read the draft back from Gmail, compare with what was approved (TOCTOU), then send.
         sent = mcp_send.run(dict(item["call"].get("args", {})), workspace_id)
         if sent.blocked:
@@ -932,7 +937,7 @@ def decide_review(
     if executed and call.tool == "send_email":
         db.add_outbox(call, audit_id, workspace_id)
     if from_mcp:
-        _forget_mcp_draft(item, workspace_id)
+        _forget_mcp_draft(item, workspace_id, keep_draft=executed and call.tool in mcp_send.CREATE_TOOLS)
     return {"id": review_id, "decision": decision.model_dump(), "output": output, "audit_id": audit_id}
 
 

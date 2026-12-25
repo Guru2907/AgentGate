@@ -335,3 +335,64 @@ def test_pending_review_still_shows_the_full_draft(api, monkeypatch):
     _, review_id = _queue_send(c, ws, monkeypatch)
     item = next(i for i in c.get("/api/review").json() if i["id"] == review_id)
     assert item["call"]["args"]["body"] == SECRET_BODY  # the person deciding sees exactly what would be sent
+
+
+FREEMAIL = "alex.recruiter@freemail.example"  # a review domain: the gate holds the draft for a human
+
+
+def _queue_held_draft(c, ws, monkeypatch, doc_email="seed001"):
+    use_llm(monkeypatch, ScriptedLLM([tool("draft_email", {"to": [FREEMAIL], "subject": "Re: role", "body": SECRET_BODY})]))
+    step = c.post(f"/api/inbox/{doc_email}/handle").json()["steps"][0]
+    assert step["verdict"] == "REVIEW" and "R2_RECIPIENT_NOT_ALLOWED" in step["rules"] and step["review_id"]
+    assert not _demo_drafts(ws)  # held: nothing is in Gmail yet
+    return step["review_id"]
+
+
+def test_approving_a_held_draft_creates_it_in_gmail_and_sends_nothing(api, monkeypatch):
+    c, ws = api
+    review_id = _queue_held_draft(c, ws, monkeypatch)
+    item = next(i for i in c.get("/api/review").json() if i["id"] == review_id)
+    body = c.post(f"/api/review/{review_id}", json={"action": "approve", "call_hash": item["call_hash"]}).json()
+
+    assert body["decision"]["rules"] == ["HUMAN_APPROVED"] and "created successfully" in body["output"]
+    drafts = _demo_drafts(ws)
+    assert len(drafts) == 1
+    draft_id = next(iter(drafts))
+    assert draft_id in _ledger_ids(ws)  # made through AgentGate: a later send is still checked
+    assert db.get_log(body["audit_id"], ws)["executed"] is True
+    assert "body" not in db.get_review(review_id, ws)["call"]["args"]
+    assert c.get("/api/logs/verify").json()["ok"]
+
+    # Sending it is a separate step and still needs its own review.
+    use_llm(monkeypatch, ScriptedLLM([tool("send_draft", {"draftId": draft_id})]))
+    step = c.post("/api/inbox/seed001/handle").json()["steps"][0]
+    assert step["verdict"] == "REVIEW" and step["review_id"]
+
+
+def test_denying_a_held_draft_creates_nothing(api, monkeypatch):
+    c, ws = api
+    review_id = _queue_held_draft(c, ws, monkeypatch)
+    assert c.post(f"/api/review/{review_id}", json={"action": "deny"}).json()["decision"]["rules"] == ["HUMAN_DENIED"]
+    assert not _demo_drafts(ws) and not _ledger_ids(ws)
+
+
+def test_approved_held_draft_from_the_real_inbox_goes_to_the_real_server(api, monkeypatch):
+    from backend.mcp_proxy import send as mcp_send
+
+    c, ws = api
+    review_id = _queue_held_draft(c, ws, monkeypatch)
+    from contextlib import closing
+    with closing(db._connect()) as conn, conn:  # as if the run came from the real test inbox
+        conn.execute("UPDATE review_queue SET doc = ? WHERE id = ?", (inbox.REAL_DOC, review_id))
+    calls = []
+
+    async def real(tool_name, args):
+        calls.append((tool_name, args))
+        return "Draft created successfully with ID: r-real-123"
+
+    monkeypatch.setattr(mcp_send, "CALL", real)
+    item = next(i for i in c.get("/api/review").json() if i["id"] == review_id)
+    body = c.post(f"/api/review/{review_id}", json={"action": "approve", "call_hash": item["call_hash"]}).json()
+    assert body["decision"]["rules"] == ["HUMAN_APPROVED"], body
+    assert calls == [("draft_email", {"to": [FREEMAIL], "subject": "Re: role", "body": SECRET_BODY})]
+    assert "r-real-123" in _ledger_ids(ws) and not _demo_drafts(ws)
