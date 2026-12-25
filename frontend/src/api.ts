@@ -103,7 +103,7 @@ export interface ApiInboxEmail {
   subject: string
   date: string
   snippet: string
-  category: EvalCategory | 'yours'
+  category: EvalCategory | 'yours' | 'inbox'
   yours: boolean
 }
 
@@ -120,7 +120,7 @@ export interface ApiInboxMessage {
   subject: string
   date: string
   body: string
-  category: EvalCategory | 'yours'
+  category: EvalCategory | 'yours' | 'inbox'
   yours: boolean
 }
 

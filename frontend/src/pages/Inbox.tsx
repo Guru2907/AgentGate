@@ -116,6 +116,12 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
               <Compass aria-hidden />
               <span className="hidden sm:inline">Take the tour</span>
             </Button>
+            {mode === 'gmail' && (
+              <Button variant="outline" size="sm" onClick={retry}>
+                <RefreshCcw aria-hidden />
+                {INBOX_COPY.refresh}
+              </Button>
+            )}
             {mode === 'demo' && (
               <Button size="sm" onClick={() => setComposeOpen(true)} data-tour="inbox-compose">
                 <PenLine aria-hidden />
@@ -136,6 +142,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
             <Bot aria-hidden className="size-3.5" />
             {inbox.data.live_ai ? 'Live AI on' : 'Live AI off: recorded real runs are shown'}
           </Badge>
+          {inbox.data.mode === 'gmail' && <p className="text-muted-foreground w-full text-xs">{INBOX_COPY.realNote}</p>}
         </div>
       )}
 
@@ -154,20 +161,22 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section aria-label="Emails" className={cn('flex min-w-0 flex-col gap-3', selected && 'hidden lg:flex')}>
-          <div role="group" aria-label="Filter emails" className="flex flex-wrap gap-1.5" data-tour="inbox-filters">
-            {FILTERS.map((f) => (
-              <Button
-                key={f.value}
-                size="sm"
-                variant={filter === f.value ? 'secondary' : 'ghost'}
-                aria-pressed={filter === f.value}
-                onClick={() => setFilter(f.value)}
-                className="h-8"
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
+          {mode === 'demo' && (
+            <div role="group" aria-label="Filter emails" className="flex flex-wrap gap-1.5" data-tour="inbox-filters">
+              {FILTERS.map((f) => (
+                <Button
+                  key={f.value}
+                  size="sm"
+                  variant={filter === f.value ? 'secondary' : 'ghost'}
+                  aria-pressed={filter === f.value}
+                  onClick={() => setFilter(f.value)}
+                  className="h-8"
+                >
+                  {f.label}
+                </Button>
+              ))}
+            </div>
+          )}
           <Card className="gap-0 overflow-hidden py-0">
             {inbox.status === 'loading' && (
               <div className="flex flex-col gap-3 p-4" aria-busy>
@@ -175,7 +184,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
               </div>
             )}
             {inbox.status === 'ready' && shown.length === 0 && (
-              <p className="text-muted-foreground p-6 text-center text-sm">{emails.length === 0 ? INBOX_COPY.noEmails : INBOX_COPY.noMatches}</p>
+              <p className="text-muted-foreground p-6 text-center text-sm">{emails.length === 0 ? (mode === 'gmail' ? INBOX_COPY.noRealEmails : INBOX_COPY.noEmails) : INBOX_COPY.noMatches}</p>
             )}
             {shown.length > 0 && (
               <ul className="max-h-[36rem] divide-y overflow-y-auto">
@@ -195,7 +204,7 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
                         <span className="text-muted-foreground shrink-0 text-xs">{shortDate(e.date)}</span>
                       </span>
                       <span className="truncate text-sm">{e.subject}</span>
-                      <span className="text-muted-foreground line-clamp-1 text-xs">{e.snippet}</span>
+                      {e.snippet && <span className="text-muted-foreground line-clamp-1 text-xs">{e.snippet}</span>}
                       <CategoryTag category={e.category} />
                     </button>
                   </li>
