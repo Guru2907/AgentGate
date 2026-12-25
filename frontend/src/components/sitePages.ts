@@ -1,11 +1,11 @@
-import { House, Inbox, KeyRound, LogIn, ScrollText, ShieldAlert, User, UserCheck, UserPlus, type LucideIcon } from 'lucide-react'
+import { House, Inbox, KeyRound, LogIn, ScrollText, ChartColumn, User, UserCheck, UserPlus, type LucideIcon } from 'lucide-react'
 
 export type PageId =
   | 'home'
   | 'inbox'
   | 'gate-log'
   | 'review-queue'
-  | 'attack-bench'
+  | 'eval'
   | 'login'
   | 'signup'
   | 'reset-password'
@@ -19,7 +19,7 @@ export const SITE_PAGES: SitePage[] = [
   { id: 'inbox', label: 'Inbox', icon: Inbox, path: '/app/inbox' },
   { id: 'gate-log', label: 'Gate Log', icon: ScrollText, path: '/app/log' },
   { id: 'review-queue', label: 'Review Queue', icon: UserCheck, path: '/app/review' },
-  { id: 'attack-bench', label: 'Attack Bench', icon: ShieldAlert, path: '/app/bench' },
+  { id: 'eval', label: 'Eval', icon: ChartColumn, path: '/app/eval' },
 ]
 
 /** Sign-in and account pages (not in the main nav row). */
@@ -38,7 +38,7 @@ export const pathOf = (id: PageId) => ALL_PAGES.find((p) => p.id === id)!.path
 export const pageOfPath = (path: string): PageId => ALL_PAGES.find((p) => p.path === path)?.id ?? 'home'
 
 /** All app and account pages require a server-validated session. */
-export const PROTECTED_PAGES: PageId[] = ['inbox', 'gate-log', 'review-queue', 'attack-bench', 'account']
+export const PROTECTED_PAGES: PageId[] = ['inbox', 'gate-log', 'review-queue', 'account']
 
 /** Where to go after signing in: the ?next= page if it is a protected one, else the Inbox. */
 export function postLoginPage(): PageId {
@@ -49,6 +49,6 @@ export function postLoginPage(): PageId {
 /** Old hash links (#/run-task) from before routing, mapped to their new paths. Run Task is now the Inbox. */
 export function pathFromLegacyHash(hash: string): string | null {
   const raw = hash.replace(/^#\/?/, '').split('?')[0]
-  const id = raw === 'run-task' ? 'inbox' : raw
+  const id = raw === 'run-task' ? 'inbox' : raw === 'attack-bench' ? 'eval' : raw
   return ALL_PAGES.find((p) => p.id === id && p.id !== 'home')?.path ?? null
 }

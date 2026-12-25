@@ -6,6 +6,18 @@ From December 2026 Gurpreet Singh is developing AgentGate independently, buildin
 (tag `afterhours-submission`, below). Goal: the same gate guarding an AI agent on a real Gmail test inbox through
 MCP (Model Context Protocol), with a live, published evaluation.
 
+### Unreleased (v2 final stretch: the new app)
+
+- **Home rewritten for v2:** a dot-matrix hero that builds itself on load (a 57 KB dot file instead of a 905 KB image), how the proxy works, a real recorded attack, the 11 rules in plain words, and the live eval numbers loaded from the saved results, misses included.
+- **Inbox replaces Run Task:** a Gmail-style inbox where a real AI handles an email through AgentGate and every step shows its verdict in words. *Write your own attack* adds your own email to your private demo inbox. Recorded runs are labelled.
+- **Eval replaces Attack Bench:** one public page with the scores, all 30 emails, the misses and the method. Attack Bench and all its simulation tabs (Bench, Red team, Try an attack and the rest) are gone from the app.
+- **Gate Log:** each entry opens with a plain answer (what the AI tried, why, what happened); the 11 checks, hashes and chain check are folded under *Technical details*.
+- **Review Queue:** Gmail draft cards with the exact text and why a person must check it. The v1 Outbox tab is gone.
+- **Account:** cards for profile, password, your data and deletion. The delete text now says what really happens: your sign-in is removed and waiting reviews are cancelled, but the append-only Gate Log is kept.
+- Account menu in the top bar (also on phones); the top bar fits at 375 px.
+- Removed: the v1 Run Task and Attack Bench screens, their components and mock data, and the 11 hand-written replay files (`"model": "offline-synthetic"`). The v1 API endpoints stay for the gate's tests.
+- README rewritten for v2.
+
 ### Unreleased (v2 final stretch: Inbox and Eval APIs)
 
 - **Inbox API:** the real AI agent handles one email through the AgentGate proxy and the gate, from the web app. By default it runs on a demo Gmail server with the same MCP tools as the real one (safe to host: no Gmail login on the server); `AGENTGATE_INBOX_MODE=gmail` uses the real test inbox on the owner's machine.
