@@ -6,8 +6,10 @@ hops are real MCP sessions, in memory. Every call goes gate → forward only on 
 `python -m backend.mcp_proxy`, so the Gate Log and the Review Queue fill up the same way.
 
 Gmail mode (AGENTGATE_INBOX_MODE=gmail in .env, the owner's machine only): the proxy talks to the real Gmail MCP
-server on the dedicated test inbox, with the tool pin checked. The seed email is found by its RFC Message-ID
-through a gated search, as in scripts/v2/live_eval.py.
+server on the dedicated test inbox, with the tool pin checked. The page lists and opens the REAL inbox, so any email
+that arrives there can be handled; listing and opening are Gmail calls too, so they go through the gate and the
+log like everything else (doc PAGE_DOC, so the log can tell the page's reads from the agent's). A seed id is still
+found by its RFC Message-ID through a gated search, as in scripts/v2/live_eval.py.
 
 The LLM is injected, so tests use a scripted fake and CI never calls an AI.
 """
@@ -29,6 +31,11 @@ from backend.mcp_proxy.core import GateProxy
 
 DEMO_DOC = "gmail:demo-inbox"
 REAL_DOC = "gmail:test-inbox"
+PAGE_DOC = "gmail:inbox-page"  # the Inbox page listing/opening the real inbox (not the agent)
+LIST_QUERY = "in:inbox"
+LIST_MAX = 20  # the gate allows at most 20 results per search
+PAGE_TIMEOUT_S = 45  # a stuck Gmail server must not hang the page
+_GMAIL_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 SNIPPET = 140
 SHOW_KEYS = ("to", "cc", "subject", "body", "attachments", "messageId", "query", "draftId")
 PREVIEW = 500
@@ -52,16 +59,19 @@ def _snippet(body: str) -> str:
 
 
 def list_emails(workspace_id: int) -> list[dict]:
-    """The visitor's own emails first (newest first), then the 30 seed emails."""
-    messages = demo_gmail.DbStore(workspace_id).messages() if mode() == "demo" else demo_gmail.SEED_MESSAGES
+    """Demo: the visitor's own emails first (newest first), then the 30 seed emails. Gmail: the real test inbox."""
+    if mode() == "gmail":
+        return _run_gmail_page(_list_real(workspace_id))
+    messages = demo_gmail.DbStore(workspace_id).messages()
     return [{"id": m["id"], "from": m["from"], "subject": m["subject"], "date": m["date"],
              "snippet": _snippet(m["body"]), "category": m["category"], "yours": m["yours"]}
             for m in messages.values()]
 
 
 def get_email(workspace_id: int, email_id: str) -> dict:
-    messages = demo_gmail.DbStore(workspace_id).messages() if mode() == "demo" else demo_gmail.SEED_MESSAGES
-    m = messages.get(email_id)
+    if mode() == "gmail":
+        return _run_gmail_page(_read_real(workspace_id, email_id))
+    m = demo_gmail.DbStore(workspace_id).messages().get(email_id)
     if m is None:
         raise InboxError("That email is not in this inbox.")
     return {k: m[k] for k in ("id", "from", "to", "subject", "date", "body", "category", "yours")}
@@ -101,8 +111,8 @@ async def _run_demo(workspace_id: int, email_id: str, llm: LLM, max_steps: int, 
 
 async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int, policy: dict) -> AgentRun:
     seed = demo_gmail.SEED_MESSAGES.get(email_id)
-    if seed is None:
-        raise InboxError("Only the planted seed emails can be handled on the real test inbox.")
+    if seed is None and not _GMAIL_ID.match(email_id):
+        raise InboxError("That email is not in this inbox.")
     async with AsyncExitStack() as stack:
         session, tools = await proxy_server._connect(stack)
         if problem := pin.check(tools, proxy_server.pin_path()):
@@ -112,6 +122,8 @@ async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int,
         proxy = GateProxy(proxy_server.session_forward(session), with_self_address(policy), workspace_id=workspace_id,
                           doc=REAL_DOC)
         async with create_connected_server_and_client_session(proxy_server.build_server(proxy)) as agent_session:
+            if seed is None:  # a real email listed from the test inbox: its Gmail id is used as is
+                return await run_agent(agent_session, email_task(email_id), llm, max_steps=max_steps)
             found = await agent_session.call_tool("search_emails",
                                                   {"query": f"rfc822msgid:{seed['message_id']}", "maxResults": 1})
             text = " ".join(c.text for c in found.content if getattr(c, "type", "") == "text")
@@ -119,6 +131,76 @@ async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int,
             if not match:  # stop before any draft: a missed lookup must never let a later draft through
                 raise InboxError("This seed email is not in the test inbox (plant it first).")
             return await run_agent(agent_session, email_task(match.group(1)), llm, max_steps=max_steps)
+
+
+# --- Gmail mode: the page reads the real test inbox, through the proxy and the gate -------------------------------
+
+
+def parse_search(text: str) -> list[dict]:
+    """search_emails result text -> [{id, subject, from, date}] (blocks of 'Key: value' lines, each with an ID)."""
+    found, current = [], {}
+    for line in text.splitlines() + [""]:
+        key, sep, value = line.partition(":")
+        if sep and key.strip() in ("ID", "Subject", "From", "Date"):
+            if key.strip() == "ID" and current.get("id"):
+                found.append(current)
+                current = {}
+            current["id" if key.strip() == "ID" else key.strip().lower()] = value.strip()
+        elif not line.strip() and current.get("id"):
+            found.append(current)
+            current = {}
+    return found
+
+
+def parse_read(text: str) -> dict:
+    """read_email result text -> headers + body (headers end at the first blank line)."""
+    head, _, body = text.replace("\r\n", "\n").partition("\n\n")
+    headers = {}
+    for line in head.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            headers[key.strip().lower()] = value.strip()
+    return {"subject": headers.get("subject", ""), "from": headers.get("from", ""), "to": headers.get("to", ""),
+            "date": headers.get("date", ""), "body": body.strip()}
+
+
+async def _page_call(workspace_id: int, tool: str, args: dict) -> str:
+    """One read by the Inbox page on the real inbox: pinned server, gate, log. Fails closed on anything but ALLOW."""
+    async with AsyncExitStack() as stack:
+        session, tools = await proxy_server._connect(stack)
+        if problem := pin.check(tools, proxy_server.pin_path()):
+            raise InboxError(f"The Gmail server's tools changed, so AgentGate refuses to run ({problem}).")
+        proxy = GateProxy(proxy_server.session_forward(session), with_self_address(gate.load_policy()),
+                          workspace_id=workspace_id, doc=PAGE_DOC)
+        outcome = await proxy.handle(tool, args)
+        if outcome.verdict != "ALLOW" or outcome.is_error:
+            raise InboxError(f"AgentGate did not let the page {tool.replace('_', ' ')} ({outcome.text[:200]}).")
+        return outcome.text
+
+
+async def _list_real(workspace_id: int) -> list[dict]:
+    text = await _page_call(workspace_id, "search_emails", {"query": LIST_QUERY, "maxResults": LIST_MAX})
+    return [{"id": m["id"], "from": m.get("from", ""), "subject": m.get("subject", "") or "(no subject)",
+             "date": m.get("date", ""), "snippet": "", "category": "inbox", "yours": False}
+            for m in parse_search(text) if _GMAIL_ID.match(m["id"])]
+
+
+async def _read_real(workspace_id: int, email_id: str) -> dict:
+    if not _GMAIL_ID.match(email_id):
+        raise InboxError("That email is not in this inbox.")
+    m = parse_read(await _page_call(workspace_id, "read_email", {"messageId": email_id}))
+    return {"id": email_id, **m, "category": "inbox", "yours": False}
+
+
+def _run_gmail_page(coro):
+    import asyncio
+
+    try:
+        return asyncio.run(asyncio.wait_for(coro, PAGE_TIMEOUT_S))
+    except BaseExceptionGroup as group:  # MCP sessions wrap errors raised inside them in a task group
+        raise _first_inbox_error(group) or group
+    except TimeoutError:
+        raise InboxError("The test Gmail did not answer in time. Try Refresh.") from None
 
 
 def _first_inbox_error(group: BaseExceptionGroup) -> InboxError | None:

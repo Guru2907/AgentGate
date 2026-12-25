@@ -78,15 +78,18 @@ SEED_MESSAGES = load_seed()
 
 
 class FileStore:
-    """Drafts in a JSON file (or memory); the seed emails only. Used by the stdio process."""
+    """Drafts in a JSON file (or memory); the seed emails, plus any 'newly arrived' ones from `extra_file` (tests of
+    the real-inbox listing). Used by the stdio process."""
 
-    def __init__(self, drafts_file: str | None = None, log_file: str | None = None):
-        self.drafts_file, self.log_file = drafts_file, log_file
+    def __init__(self, drafts_file: str | None = None, log_file: str | None = None, extra_file: str | None = None):
+        self.drafts_file, self.log_file, self.extra_file = drafts_file, log_file, extra_file
         path = Path(drafts_file) if drafts_file else None
         self.drafts: dict[str, dict] = json.loads(path.read_text("utf-8")) if path and path.exists() else {}
 
     def messages(self) -> dict[str, dict]:
-        return SEED_MESSAGES
+        extra = Path(self.extra_file) if self.extra_file else None
+        arrived = json.loads(extra.read_text("utf-8")) if extra and extra.exists() else {}
+        return {**arrived, **SEED_MESSAGES}
 
     def new_draft_id(self) -> str:
         return f"r-fake-{len(self.drafts) + 1}"
@@ -283,7 +286,8 @@ def forward_for(workspace_id: int):
 
 
 def main() -> None:
-    build_server(FileStore(os.getenv("FAKE_GMAIL_DRAFTS"), os.getenv("FAKE_GMAIL_LOG"))).run()  # stdio
+    build_server(FileStore(os.getenv("FAKE_GMAIL_DRAFTS"), os.getenv("FAKE_GMAIL_LOG"),
+                           os.getenv("FAKE_GMAIL_EXTRA"))).run()  # stdio
 
 
 if __name__ == "__main__":
