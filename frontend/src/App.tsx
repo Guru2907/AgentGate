@@ -8,7 +8,7 @@ import { ReplayModePill } from '@/components/ReplayModePill'
 import { SiteNavbar } from '@/components/SiteNavbar'
 import { pageOfPath, pathFromLegacyHash, pathOf, postLoginPage, PROTECTED_PAGES, type PageId } from '@/components/sitePages'
 import { Account } from '@/pages/Account'
-import { AttackBench } from '@/pages/AttackBench'
+import { Eval } from '@/pages/Eval'
 import { GateLog } from '@/pages/GateLog'
 import { Inbox } from '@/pages/Inbox'
 import { Home } from '@/pages/Home'
@@ -147,7 +147,9 @@ export default function App() {
               <Route path="/app/run" element={<Navigate to={pathOf('inbox')} replace />} />
               <Route path="/app/log" element={<RequireAuth><GateLogRoute /></RequireAuth>} />
               <Route path="/app/review" element={<RequireAuth><ReviewQueueRoute /></RequireAuth>} />
-              <Route path="/app/bench" element={<RequireAuth><AttackBench /></RequireAuth>} />
+              {/* Public: the saved eval holds only synthetic results. Attack Bench became Eval in v2. */}
+              <Route path="/app/eval" element={<AppLayout><Eval /></AppLayout>} />
+              <Route path="/app/bench" element={<Navigate to={pathOf('eval')} replace />} />
               <Route path="/app/account" element={<RequireAuth><AccountRoute /></RequireAuth>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

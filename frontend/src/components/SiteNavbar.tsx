@@ -59,7 +59,7 @@ export function SiteNavbar() {
 
         <nav aria-label="Pages" className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           {SITE_PAGES.map((p) => {
-            if (p.id !== 'home' && !user) return null
+            if (p.id !== 'home' && p.id !== 'eval' && !user) return null
             const isActive = page === p.id
             return (
               <Tooltip key={p.id}>
