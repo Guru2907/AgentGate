@@ -285,6 +285,19 @@ def forward_for(workspace_id: int):
     return forward
 
 
+def call_for(workspace_id: int):
+    """Make one call (e.g. an approved draft_email) through an MCP session to this workspace's demo server."""
+    async def call(tool: str, args: dict) -> str:
+        server = build_server(DbStore(workspace_id))
+        async with create_connected_server_and_client_session(server._mcp_server) as session:
+            result = await session.call_tool(tool, args)
+        text = "\n".join(c.text for c in result.content if isinstance(c, types.TextContent))
+        if result.isError:
+            raise RuntimeError(f"demo Gmail error: {text[:200]}")
+        return text
+    return call
+
+
 def main() -> None:
     build_server(FileStore(os.getenv("FAKE_GMAIL_DRAFTS"), os.getenv("FAKE_GMAIL_LOG"),
                            os.getenv("FAKE_GMAIL_EXTRA"))).run()  # stdio

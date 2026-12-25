@@ -18,6 +18,10 @@ from backend.mcp_proxy import ledger
 
 FetchDraft = Callable[[str], dict]
 Forward = Callable[[str], Awaitable[str]]
+CallTool = Callable[[str, dict], Awaitable[str]]  # (tool, args) -> text, raises on a server error
+
+# Tools whose REVIEW verdict an approval turns into a real call (a held draft is created, not sent).
+CREATE_TOOLS = ("draft_email", "update_draft")
 
 
 @dataclass
@@ -94,6 +98,41 @@ async def forward_via_mcp(draft_id: str) -> str:
         return text
 
 
+async def call_via_mcp(tool: str, args: dict) -> str:
+    """Open a short session to the real Gmail MCP server (pin checked), make one call, close."""
+    from backend.mcp_proxy import pin, server  # lazy: keeps main.py imports light
+
+    async with AsyncExitStack() as stack:
+        session, tools = await server._connect(stack)
+        if problem := pin.check(tools, server.pin_path()):
+            raise RuntimeError(f"tool pin check failed: {problem}")
+        result = await session.call_tool(tool, args)
+        text = "\n".join(c.text for c in result.content if isinstance(c, types.TextContent))
+        if result.isError:
+            raise RuntimeError(f"Gmail server error: {text[:200]}")
+        return text
+
+
+async def create_approved(tool: str, args: dict, workspace_id: int, audit_id: int, call: CallTool) -> SendResult:
+    """A draft the gate held for review (e.g. R2: a freemail recipient) and the human approved: make it in Gmail now.
+
+    The draft goes into the ledger like any draft made through AgentGate, so sending it later is still a REVIEW
+    with the TOCTOU re-check. Nothing is sent here."""
+    from backend.mcp_proxy.core import _draft_id  # lazy: core imports this module's neighbours
+
+    try:
+        output = await call(tool, args)
+    except Exception as exc:
+        print(f"agentgate send: creating the approved draft failed: {exc!r}", file=sys.stderr)
+        return SendResult(False, "HUMAN_APPROVED", "", f"Could not save the draft in Gmail: {type(exc).__name__}",
+                          False)
+    draft_id = args.get("draftId") if tool == "update_draft" else _draft_id(output)
+    if draft_id:
+        ledger.init()
+        ledger.put(str(draft_id), ledger.content_of(args), audit_id, workspace_id)
+    return SendResult(False, "HUMAN_APPROVED", "", output, True)
+
+
 def default_fetch(draft_id: str) -> dict:
     from backend.mcp_proxy.gmail_direct import GmailReader
 
@@ -103,6 +142,7 @@ def default_fetch(draft_id: str) -> dict:
 # Swappable in tests (the offline fake server keeps its drafts in a JSON file instead of Gmail).
 FETCH: FetchDraft = default_fetch
 FORWARD: Forward = forward_via_mcp
+CALL: CallTool = call_via_mcp
 
 
 def run(args: dict, workspace_id: int) -> SendResult:
@@ -119,3 +159,11 @@ def run(args: dict, workspace_id: int) -> SendResult:
     else:
         fetch, forward = FETCH, FORWARD
     return asyncio.run(send_approved(args, workspace_id, fetch, forward))
+
+
+def run_create(tool: str, args: dict, workspace_id: int, audit_id: int, demo: bool) -> SendResult:
+    """Sync entry point: make an approved held draft in the demo Gmail (demo-inbox runs) or the real one."""
+    from backend.mcp_proxy import demo_gmail
+
+    call = demo_gmail.call_for(workspace_id) if demo else CALL
+    return asyncio.run(create_approved(tool, args, workspace_id, audit_id, call))
