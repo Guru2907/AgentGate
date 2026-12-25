@@ -79,7 +79,7 @@ export function Hero({
         <div className="ag-fade-up flex flex-col items-center gap-3 sm:flex-row" style={{ '--ag-i': 4 } as CSSProperties}>
           <Button size="lg" className="ag-cta-glow h-12 px-7 text-base" onClick={onOpenWorkspace}>
             <Play aria-hidden />
-            Open workspace
+            Try the inbox
           </Button>
           {!signedIn && (
             <Button

@@ -62,7 +62,7 @@ export function HowItWorks({ onOpenWorkspace }: { onOpenWorkspace: () => void })
       </ol>
       <div className="ag-reveal flex flex-col items-center gap-3" style={{ '--ag-i': 5 } as CSSProperties}>
         <Button size="lg" onClick={onOpenWorkspace}>
-          Open workspace
+          Try the inbox
           <ArrowRight aria-hidden />
         </Button>
         <p className="text-muted-foreground text-xs">

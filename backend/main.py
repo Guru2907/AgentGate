@@ -1029,20 +1029,21 @@ def handle_inbox_email(email_id: str, session: dict = Depends(auth.require_write
         raise _inbox_error(exc) from exc
     _limit_action(session, "inbox_handle")
 
-    def fallback(why: str) -> dict:
+    def fallback(cause: str) -> dict:
         saved = inbox.recorded(email_id)
         if saved is None:
-            raise HTTPException(status_code=503, detail=f"{why} Recorded runs exist only for the 30 seed emails.")
-        return {**saved, "notice": why}
+            raise HTTPException(status_code=503, detail=f"{cause}, and only the 30 seed emails have a recorded run. "
+                                                        "Pick a seed email, or try again later.")
+        return {**saved, "notice": f"{cause}, so this is the recorded real run."}
 
     if not os.getenv("GROQ_API_KEY", "").strip():
-        return fallback("Live AI is off on this server, so this is the recorded real run.")
+        return fallback("Live AI is off on this server")
     try:
         _charge_ai(session, cost=inbox.DEFAULT_STEPS)  # each run can make up to this many model calls
     except HTTPException as exc:
         if exc.status_code != 429:
             raise
-        return fallback("The daily AI limit is used up, so this is the recorded real run.")
+        return fallback("The daily AI limit is used up")
     try:
         return asyncio.run(asyncio.wait_for(
             inbox.handle(workspace_id, email_id, inbox_llm(), POLICY), INBOX_TIMEOUT_S))

@@ -187,8 +187,9 @@ function toReviewItem(r: ApiReview, log: LogEntry[]): ReviewItem {
     task: r.task,
     doc: r.doc,
     call: r.call,
-    rule: row?.rules[0] ?? 'R2_RECIPIENT_NOT_ALLOWED',
-    reason: row?.reasons[0] ?? 'Needs human review',
+    // The log row may not be loaded yet; never guess a rule.
+    rule: row?.rules[0] ?? '',
+    reason: row?.reasons[0] ?? 'Needs a person to check it.',
     deadline: r.expires_at * 1000,
     callHash: r.call_hash,
   }
@@ -281,7 +282,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             toast.error('Blocked: nothing was sent.', { description: res.decision.reasons[0] })
           } else if (gmailSend && res.decision.verdict === 'ALLOW') {
             if (res.output.startsWith('Sending failed')) toast.error('Approved, but sending failed.', { description: res.output })
-            else toast.success('Sent from the test Gmail.', { description: res.output })
+            else toast.success('Sent.', { description: res.output })
           } else if (res.decision.rules.includes('APPROVAL_RECHECK')) {
             toast.error('Blocked: the rules changed since this was queued. Nothing ran.', { description: res.decision.reasons[0] })
           } else if (res.decision.rules.includes('R11_APPROVAL_TAMPERED')) {

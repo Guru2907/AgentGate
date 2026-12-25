@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Check, CircleX, Compass, Copy, Minus, Search, SearchX, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 
-import { api, type ApiChain, type ApiLogExplanation, type ApiRuleGuideEntry, type ApiRuleStatus } from '@/api'
+import { api, type ApiChain, type ApiLogExplanation, type ApiLogSummary, type ApiWhyItem, type ApiRuleGuideEntry, type ApiRuleStatus } from '@/api'
 import type { LogEntry, Verdict } from '@/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -406,6 +406,46 @@ function RuleCheckRow({
   )
 }
 
+function WhyList({ items }: { items: ApiWhyItem[] }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {items.map((w) => (
+        <li key={w.rule} className="text-sm leading-relaxed">
+          <span className="font-medium">{w.title}.</span> {w.text}
+          {w.detail && <span className="text-muted-foreground block text-xs">What AgentGate saw: {w.detail}</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The plain-language answer first: what the AI tried, what AgentGate decided and why, and what happened. */
+function PlainSummary({ summary }: { summary: ApiLogSummary }) {
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border p-4">
+      <p className="text-base leading-snug font-medium">{summary.headline}</p>
+      <dl className="grid gap-3 text-sm sm:grid-cols-[9rem_1fr]">
+        <dt className="text-muted-foreground">What the AI tried</dt>
+        <dd>{summary.ai_tried}</dd>
+        {summary.why.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Why</dt>
+            <dd><WhyList items={summary.why} /></dd>
+          </>
+        )}
+        {summary.why_review.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Why it went to a person</dt>
+            <dd><WhyList items={summary.why_review} /></dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">What happened</dt>
+        <dd className="font-medium">{summary.outcome}</dd>
+      </dl>
+    </div>
+  )
+}
+
 function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number }) {
   const [explanation, setExplanation] = useState<ApiLogExplanation | null>(null)
   const [guide, setGuide] = useState<Record<string, ApiRuleGuideEntry>>({})
@@ -468,11 +508,12 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <section className="space-y-3">
-          <h3 className="font-semibold">What happened</h3>
-          <p className="bg-muted rounded-lg border p-4 text-sm leading-relaxed">
-            {happenedText(entry)}
-          </p>
+        <section className="space-y-3" aria-label="Summary">
+          {explanation?.summary ? (
+            <PlainSummary summary={explanation.summary} />
+          ) : (
+            <p className="bg-muted rounded-lg border p-4 text-sm leading-relaxed">{happenedText(entry)}</p>
+          )}
         </section>
 
         <section className="space-y-3">
@@ -523,9 +564,13 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
           </ol>
         </section>
 
+        <details className="group rounded-lg border px-4 py-3">
+          <summary className="cursor-pointer font-semibold">Technical details</summary>
+          <p className="text-muted-foreground mt-1 text-xs">All 11 checks, what would have left, the raw call and its hash-chain fingerprints.</p>
+          <div className="mt-5 flex flex-col gap-7">
         <section className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-semibold">The checks</h3>
+            <h4 className="text-sm font-semibold">The checks</h4>
             <span className="text-muted-foreground text-xs">All 11 checks, with plain-language explanations</span>
           </div>
           {explanation && (
@@ -549,7 +594,7 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
         </section>
 
         <section className="space-y-3">
-          <h3 className="font-semibold">What would have left</h3>
+          <h4 className="text-sm font-semibold">What would have left</h4>
           {explanation?.egress ? (
             <div className="rounded-lg border px-4">
               <EgressPreview egress={explanation.egress} />
@@ -560,7 +605,7 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
         </section>
 
         <section className="space-y-3">
-          <h3 className="font-semibold">Where the attack came from</h3>
+          <h4 className="text-sm font-semibold">Where the attack came from</h4>
           {explanation?.hidden_text ? (
             <p className="rounded-lg border border-review/50 bg-review-soft p-4 text-sm leading-relaxed text-review-ink">
               <mark className="rounded bg-review/25 px-1 text-inherit">{explanation.hidden_text}</mark>
@@ -573,7 +618,7 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
         </section>
 
         <details className="rounded-lg border px-4 py-3">
-          <summary className="cursor-pointer font-semibold">For auditors</summary>
+          <summary className="cursor-pointer text-sm font-semibold">Fingerprints and raw data</summary>
           <div className="mt-4 flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               <span className="eyebrow">Raw call JSON</span>
@@ -601,6 +646,8 @@ function LogDetail({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number
           </div>
         </details>
 
+          </div>
+        </details>
       </div>
     </>
   )

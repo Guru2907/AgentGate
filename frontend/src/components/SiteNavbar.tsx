@@ -52,12 +52,12 @@ export function SiteNavbar() {
         overHero ? 'border-transparent bg-transparent' : 'bg-background/80 border-border backdrop-blur-md',
       )}
     >
-      <div className="mx-auto flex h-full max-w-[75rem] items-center justify-between gap-2 overflow-hidden px-4 sm:px-8">
+      <div className="mx-auto flex h-full max-w-[75rem] items-center justify-between gap-2 overflow-hidden px-3 sm:px-8">
         <Button variant="ghost" onClick={() => navigate('/')} aria-label="Home" className="-ml-2 h-auto shrink-0 px-2 py-1.5">
           <BrandMark size="lg" wordmarkClassName="hidden sm:inline" />
         </Button>
 
-        <nav aria-label="Pages" className="flex shrink-0 items-center gap-2">
+        <nav aria-label="Pages" className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           {SITE_PAGES.map((p) => {
             if (p.id !== 'home' && !user) return null
             const isActive = page === p.id
@@ -70,9 +70,11 @@ export function SiteNavbar() {
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => navigate(p.path)}
                     className={cn(
-                      'text-foreground/85 hover:text-foreground relative gap-2 px-3 text-sm',
+                      'text-foreground/85 hover:text-foreground relative gap-1.5 px-1.5 text-sm sm:gap-2 sm:px-3',
+                      // Signed in on a phone: the logo already goes Home, so the Home icon makes room for the rest.
+                      p.id === 'home' && user && 'hidden sm:inline-flex',
                       isActive &&
-                        'bg-nav-active text-nav-active-foreground hover:bg-nav-active hover:text-nav-active-foreground after:bg-primary after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full',
+                        'bg-nav-active text-nav-active-foreground hover:bg-nav-active hover:text-nav-active-foreground after:bg-primary after:absolute after:inset-x-1.5 sm:after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full',
                     )}
                   >
                     <p.icon aria-hidden />
