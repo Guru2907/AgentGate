@@ -152,9 +152,9 @@ Every number here comes from a saved result file or the test suite. Misses are l
 |---|---|
 | **Home** | What AgentGate is, a real recorded attack, the rules, and the live eval numbers, loaded from the saved results |
 | **Inbox** | A Gmail-style inbox. Pick an email and press *Let the AI handle it*: a real AI works through AgentGate, and each step shows what it tried and what the gate decided. *Write your own attack* adds your own email to your private demo inbox |
-| **Gate Log** | Every action and human decision. Each entry opens with a plain answer (what the AI tried, why, what happened); the 11 checks, hashes and chain check are under *Technical details* |
+| **Gate Log** | One entry per email: who it is from, every AI step and every human decision. *All actions* lists every row. Each one opens with a plain answer (what the AI tried, why, what happened); the 11 checks, hashes and chain check are under *Technical details* |
 | **Review Queue** | Each send waits here as a Gmail draft card: who it goes to, the exact text, and why a person has to check it. *Approve and send* or *Deny*; no decision in 10 minutes means denied |
-| **Eval** | The live eval: scores, all 30 emails with filters, the misses, and how we tested. Public, no account needed |
+| **Eval** | The live eval: scores, all 30 emails with filters, the misses, and how we tested. Public, no account needed. In Gmail mode, signed in, it shows counts from your own emails instead |
 
 **Demo inbox vs real Gmail.** The hosted app runs on a **demo Gmail server**: the same MCP tools and answers as the real Gmail server, with the 30 planted emails, and a private copy per account. The real AI, proxy, gate and log are all real; only the mailbox is not. **Real Gmail mode** (`AGENTGATE_INBOX_MODE=gmail`) runs only on the owner's machine, against the dedicated test inbox. When live AI is off or the daily limit is used up, a seed email shows its **recorded real run** from the live eval, clearly labelled.
 
@@ -164,6 +164,7 @@ Every number here comes from a saved result file or the test suite. Misses are l
 - **The hosted server holds no Gmail login.** Visitors never connect their own Gmail. The Gmail OAuth files live outside the repo on the owner's machine and are never logged.
 - **Least privilege:** the Gmail login has only read and compose scopes. No delete, no settings.
 - **No second copy of the inbox:** for Gmail calls the log keeps a 500-character preview and a SHA-256 fingerprint of each email, not the full text. This replaced the earlier plan to encrypt the log.
+- **Sender and subject are kept** for each email the AI handles, so the Gate Log can be read by email. They sit in a separate table next to the hash-chained log (they are labels, not evidence) and are deleted with the account.
 - Emails visitors write are sent to the AI provider (Groq) when handled. The compose box says not to paste real personal data, and these emails are deleted after 24 hours.
 - Accounts: Argon2 password hashing, HttpOnly session cookie, CSRF token, rate limits, and daily AI limits per account and per server.
 
@@ -252,11 +253,12 @@ The full list, including the v1 settings, is in [`.env.example`](.env.example).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/inbox` | Your inbox (mode, whether live AI is on, the emails) |
+| `GET` | `/api/inbox` | Your inbox (mode, whether live AI is on, emails to do, emails handled) |
 | `GET` | `/api/inbox/{id}` | One email |
 | `POST` | `/api/inbox/{id}/handle` | Let the AI handle it: every step with its verdict, or the labelled recorded run |
 | `POST` | `/api/inbox/compose` | Write your own email into your demo inbox |
 | `GET` | `/api/eval/latest` | Saved live eval + offline gate check (public) |
+| `GET` | `/api/activity` | Your log grouped by email, in plain words, with counts |
 | `GET` | `/api/logs` · `/api/logs/verify` | Your audit log / verify its hash chain |
 | `GET` | `/api/logs/{id}/explain` | Plain summary and all 11 checks for one entry |
 | `GET` · `POST` | `/api/review` · `/api/review/{id}` | Pending items / approve or deny (bound to the exact call) |

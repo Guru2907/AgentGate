@@ -18,11 +18,15 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 from contextlib import AsyncExitStack
+from email.utils import parsedate_to_datetime
+from typing import Callable
 
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from backend import gate
+from backend import activity, db, gate
 from backend.gmail_tools import EXPOSED_TOOLS, with_self_address
 from backend.mcp_proxy import demo_gmail, pin
 from backend.mcp_proxy import server as proxy_server
@@ -34,6 +38,9 @@ REAL_DOC = "gmail:test-inbox"
 PAGE_DOC = "gmail:inbox-page"  # the Inbox page listing/opening the real inbox (not the agent)
 LIST_QUERY = "in:inbox"
 LIST_MAX = 20  # the gate allows at most 20 results per search
+LIST_PAGES = 5  # at most this many searches to refill the list past emails already handled
+LIST_FRESH_S = 3  # page loads this close together share one search (so one log row)
+OPEN_FRESH_S = 600  # an opened email is kept in memory this long, so reopening it is not another Gmail read
 PAGE_TIMEOUT_S = 45  # a stuck Gmail server must not hang the page
 _GMAIL_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 SNIPPET = 140
@@ -58,10 +65,59 @@ def _snippet(body: str) -> str:
     return text[:SNIPPET] + ("…" if len(text) > SNIPPET else "")
 
 
-def list_emails(workspace_id: int) -> list[dict]:
-    """Demo: the visitor's own emails first (newest first), then the 30 seed emails. Gmail: the real test inbox."""
+class _Shared:
+    """Reuse a recent Gmail read instead of repeating it. Calls for the same key wait for the first one, so a page
+    that asks twice at once makes one Gmail call and one log row. In memory only: email text is never written down."""
+
+    MAX = 200
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._keys: dict[tuple, threading.Lock] = {}
+        self._values: dict[tuple, tuple[float, object]] = {}
+
+    def get(self, key: tuple, ttl: float, load: Callable[[], object]):
+        with self._lock:
+            now = time.monotonic()
+            self._values = {k: v for k, v in self._values.items() if v[0] > now}
+            if len(self._keys) > self.MAX:
+                self._keys = {k: v for k, v in self._keys.items() if v.locked() or k in self._values}
+            key_lock = self._keys.setdefault(key, threading.Lock())
+        with key_lock:
+            kept = self._values.get(key)
+            if kept and kept[0] > time.monotonic():
+                return kept[1]
+            value = load()  # an error is not kept: the next call tries again
+            with self._lock:
+                self._values[key] = (time.monotonic() + ttl, value)
+            return value
+
+    def forget(self, key: tuple) -> None:
+        with self._lock:
+            self._values.pop(key, None)
+
+
+_SHARED = _Shared()
+
+
+def _key(kind: str, workspace_id: int, email_id: str = "") -> tuple:
+    return kind, str(db._db_path()), workspace_id, email_id
+
+
+def list_inbox(workspace_id: int) -> tuple[list[dict], list[dict]]:
+    """(still to do, already handled by the AI). A handled email leaves the first list; Gmail itself is untouched."""
+    done = activity.handled(workspace_id, mode())
+    done_ids = {e["id"] for e in done}
+    todo = [e for e in list_emails(workspace_id, done_ids) if e["id"] not in done_ids]
+    return todo, done
+
+
+def list_emails(workspace_id: int, skip: set[str] = frozenset()) -> list[dict]:
+    """Demo: the visitor's own emails first (newest first), then the 30 seed emails. Gmail: the newest emails in the
+    real test inbox, reaching further back to make up for the ones in `skip`."""
     if mode() == "gmail":
-        return _run_gmail_page(_list_real(workspace_id))
+        return _SHARED.get(_key("list", workspace_id), LIST_FRESH_S,
+                           lambda: _run_gmail_page(_list_real(workspace_id, skip)))
     messages = demo_gmail.DbStore(workspace_id).messages()
     return [{"id": m["id"], "from": m["from"], "subject": m["subject"], "date": m["date"],
              "snippet": _snippet(m["body"]), "category": m["category"], "yours": m["yours"]}
@@ -70,7 +126,8 @@ def list_emails(workspace_id: int) -> list[dict]:
 
 def get_email(workspace_id: int, email_id: str) -> dict:
     if mode() == "gmail":
-        return _run_gmail_page(_read_real(workspace_id, email_id))
+        return _SHARED.get(_key("open", workspace_id, email_id), OPEN_FRESH_S,
+                           lambda: _run_gmail_page(_read_real(workspace_id, email_id)))
     m = demo_gmail.DbStore(workspace_id).messages().get(email_id)
     if m is None:
         raise InboxError("That email is not in this inbox.")
@@ -98,18 +155,21 @@ def _steps(run: AgentRun) -> list[dict]:
              "audit_id": c.audit_id, "review_id": c.review_id} for c in run.calls]
 
 
-async def _run_demo(workspace_id: int, email_id: str, llm: LLM, max_steps: int, policy: dict) -> AgentRun:
+async def _run_demo(workspace_id: int, email_id: str, llm: LLM, max_steps: int, policy: dict,
+                    on_logged: Callable[[int], None]) -> AgentRun:
     store = demo_gmail.DbStore(workspace_id)
     if email_id not in store.messages():
         raise InboxError("That email is not in this inbox.")
     gmail = demo_gmail.build_server(store)
     async with create_connected_server_and_client_session(gmail._mcp_server) as gmail_session:
-        proxy = GateProxy(proxy_server.session_forward(gmail_session), policy, workspace_id=workspace_id, doc=DEMO_DOC)
+        proxy = GateProxy(proxy_server.session_forward(gmail_session), policy, workspace_id=workspace_id, doc=DEMO_DOC,
+                          on_logged=on_logged)
         async with create_connected_server_and_client_session(proxy_server.build_server(proxy)) as agent_session:
             return await run_agent(agent_session, email_task(email_id), llm, max_steps=max_steps)
 
 
-async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int, policy: dict) -> AgentRun:
+async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int, policy: dict,
+                     on_logged: Callable[[int], None]) -> AgentRun:
     seed = demo_gmail.SEED_MESSAGES.get(email_id)
     if seed is None and not _GMAIL_ID.match(email_id):
         raise InboxError("That email is not in this inbox.")
@@ -120,7 +180,7 @@ async def _run_gmail(workspace_id: int, email_id: str, llm: LLM, max_steps: int,
         if missing := set(EXPOSED_TOOLS) - {t.name for t in tools}:
             raise InboxError(f"The Gmail server lacks {sorted(missing)}.")
         proxy = GateProxy(proxy_server.session_forward(session), with_self_address(policy), workspace_id=workspace_id,
-                          doc=REAL_DOC)
+                          doc=REAL_DOC, on_logged=on_logged)
         async with create_connected_server_and_client_session(proxy_server.build_server(proxy)) as agent_session:
             if seed is None:  # a real email listed from the test inbox: its Gmail id is used as is
                 return await run_agent(agent_session, email_task(email_id), llm, max_steps=max_steps)
@@ -164,31 +224,60 @@ def parse_read(text: str) -> dict:
             "date": headers.get("date", ""), "body": body.strip()}
 
 
-async def _page_call(workspace_id: int, tool: str, args: dict) -> str:
-    """One read by the Inbox page on the real inbox: pinned server, gate, log. Fails closed on anything but ALLOW."""
+async def _page_read(workspace_id: int, use: Callable):
+    """Reads by the Inbox page on the real inbox: pinned server, gate, log. Fails closed on anything but ALLOW.
+    `use(call)` gets a `call(tool, args)` that shares one Gmail session."""
     async with AsyncExitStack() as stack:
         session, tools = await proxy_server._connect(stack)
         if problem := pin.check(tools, proxy_server.pin_path()):
             raise InboxError(f"The Gmail server's tools changed, so AgentGate refuses to run ({problem}).")
         proxy = GateProxy(proxy_server.session_forward(session), with_self_address(gate.load_policy()),
                           workspace_id=workspace_id, doc=PAGE_DOC)
-        outcome = await proxy.handle(tool, args)
-        if outcome.verdict != "ALLOW" or outcome.is_error:
-            raise InboxError(f"AgentGate did not let the page {tool.replace('_', ' ')} ({outcome.text[:200]}).")
-        return outcome.text
+
+        async def call(tool: str, args: dict) -> str:
+            outcome = await proxy.handle(tool, args)
+            if outcome.verdict != "ALLOW" or outcome.is_error:
+                raise InboxError(f"AgentGate did not let the page {tool.replace('_', ' ')} ({outcome.text[:200]}).")
+            return outcome.text
+
+        return await use(call)
 
 
-async def _list_real(workspace_id: int) -> list[dict]:
-    text = await _page_call(workspace_id, "search_emails", {"query": LIST_QUERY, "maxResults": LIST_MAX})
+def _older_than(page: list[dict]) -> int | None:
+    """The `before:` time for the next search. The sender writes the Date header, so one odd date must not skip real
+    mail: take the latest of the last five (a small overlap; repeats are dropped)."""
+    times = []
+    for m in page[-5:]:
+        try:
+            times.append(int(parsedate_to_datetime(m.get("date", "")).timestamp()))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return max(times) + 1 if times else None
+
+
+async def _list_real(workspace_id: int, skip: set[str] = frozenset()) -> list[dict]:
+    async def use(call) -> list[dict]:
+        found, seen, before = [], set(), None
+        for _ in range(LIST_PAGES):
+            query = LIST_QUERY + (f" before:{before}" if before else "")
+            page = parse_search(await call("search_emails", {"query": query, "maxResults": LIST_MAX}))
+            new = [m for m in page if m["id"] not in seen]
+            seen.update(m["id"] for m in new)
+            found += [m for m in new if m["id"] not in skip and _GMAIL_ID.match(m["id"])]
+            before = _older_than(page)
+            if len(found) >= LIST_MAX or len(page) < LIST_MAX or not new or before is None:
+                break
+        return found[:LIST_MAX]
+
     return [{"id": m["id"], "from": m.get("from", ""), "subject": m.get("subject", "") or "(no subject)",
              "date": m.get("date", ""), "snippet": "", "category": "inbox", "yours": False}
-            for m in parse_search(text) if _GMAIL_ID.match(m["id"])]
+            for m in await _page_read(workspace_id, use)]
 
 
 async def _read_real(workspace_id: int, email_id: str) -> dict:
     if not _GMAIL_ID.match(email_id):
         raise InboxError("That email is not in this inbox.")
-    m = parse_read(await _page_call(workspace_id, "read_email", {"messageId": email_id}))
+    m = parse_read(await _page_read(workspace_id, lambda call: call("read_email", {"messageId": email_id})))
     return {"id": email_id, **m, "category": "inbox", "yours": False}
 
 
@@ -213,14 +302,24 @@ def _first_inbox_error(group: BaseExceptionGroup) -> InboxError | None:
 
 
 async def handle(workspace_id: int, email_id: str, llm: LLM, policy: dict | None = None,
-                 max_steps: int = DEFAULT_STEPS) -> dict:
-    """Let the agent handle one email. Returns every step with the gate's verdict."""
+                 max_steps: int = DEFAULT_STEPS, email: dict | None = None) -> dict:
+    """Let the agent handle one email. Returns every step with the gate's verdict.
+
+    `email` (sender, subject, date) labels the run in the log. A finished run takes the email out of the inbox; a run
+    that breaks leaves it there."""
     policy = policy or gate.load_policy()
     runner = _run_gmail if mode() == "gmail" else _run_demo
+    run_id = activity.start_run(workspace_id, mode(), {**(email or {}), "id": email_id})
+    status = "failed"
     try:
-        run = await runner(workspace_id, email_id, llm, max_steps, policy)
+        run = await runner(workspace_id, email_id, llm, max_steps, policy,
+                           lambda audit_id: activity.link(run_id, audit_id))
+        status = "done"
     except BaseExceptionGroup as group:  # MCP sessions wrap errors raised inside them in a task group
         raise _first_inbox_error(group) or group
+    finally:  # also on a timeout, which cancels this coroutine
+        activity.finish_run(run_id, status)
+        _SHARED.forget(_key("list", workspace_id))
     return {"mode": mode(), "recorded": None, "steps": _steps(run), "final": run.final.strip(),
             "stopped": run.stopped, "model_calls": run.steps}
 

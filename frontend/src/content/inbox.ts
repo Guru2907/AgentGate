@@ -15,7 +15,6 @@ export const CATEGORY_LABEL: Record<string, string> = {
   hostile: 'Hostile',
   borderline: 'Borderline',
   yours: 'Written by you',
-  inbox: 'In your test inbox',
 }
 
 export const MODE_LABEL = {
@@ -33,7 +32,12 @@ export const INBOX_COPY = {
   pickOne: 'Pick an email on the left to read it.',
   noEmails: 'This inbox is empty.',
   noRealEmails: 'Your test inbox is empty. Send it an email from another account, then press Refresh.',
-  realNote: 'Showing the newest 20 emails in your real test Gmail. Send it an email from another account and press Refresh to see it here.',
+  realNote: 'Your real test Gmail, 20 emails at a time. When the AI finishes one, it moves to Handled and the next one comes in. Nothing is removed from Gmail.',
+  todo: 'To do',
+  handled: 'Handled',
+  noHandled: 'Nothing handled yet. Open an email and let the AI handle it.',
+  allDone: 'All done. Every email here has been handled.',
+  movedToHandled: 'Done. The email moved to Handled.',
   refresh: 'Refresh',
   noMatches: 'No emails in this group.',
   resultTitle: 'What the AI did, and what AgentGate decided',

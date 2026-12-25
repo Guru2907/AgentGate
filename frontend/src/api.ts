@@ -110,7 +110,59 @@ export interface ApiInboxEmail {
 export interface ApiInbox {
   mode: InboxMode
   live_ai: boolean
+  /** Emails the AI has not handled yet. */
   emails: ApiInboxEmail[]
+  /** Emails the AI has finished with, newest first. They are still in Gmail. */
+  handled: ApiHandledEmail[]
+}
+
+export type ApiHandledEmail = Pick<ApiInboxEmail, 'id' | 'from' | 'subject' | 'date'>
+
+// --- The log grouped by email (backend/activity.py) ---
+export interface ApiEmailStep {
+  audit_id: number
+  ts: string
+  tool: string
+  verdict: Verdict
+  executed: boolean
+  by: 'ai' | 'person' | 'timeout'
+  text: string
+  result: string
+  waiting: boolean
+  why: ApiWhyItem[]
+}
+
+export interface ApiEmailOutcome {
+  kind: 'waiting' | 'blocked' | 'denied' | 'sent' | 'draft' | 'failed' | 'running' | 'read'
+  text: string
+}
+
+export interface ApiEmailActivity {
+  email_id: string
+  mode: InboxMode
+  sender: string
+  subject: string
+  date: string
+  last_ts: string
+  status: 'running' | 'done' | 'failed'
+  outcomes: ApiEmailOutcome[]
+  steps: ApiEmailStep[]
+}
+
+export interface ApiActivity {
+  mode: InboxMode
+  emails: ApiEmailActivity[]
+  /** Counts for the inbox in use only. */
+  totals: {
+    emails: number
+    ai_actions: number
+    emails_blocked: number
+    held: number
+    waiting: number
+    drafts: number
+    sent: number
+    rules: { title: string; count: number }[]
+  }
 }
 
 export interface ApiInboxMessage {
@@ -350,6 +402,7 @@ export const api = {
   redteam: (body: { n?: number; score_only?: boolean; templates?: boolean }) => post<ApiRedTeam>('/redteam', body),
   /** Public: the saved live eval (Home page and Eval page). */
   evalLatest: () => request<ApiLiveEval>('/eval/latest'),
+  activity: () => request<ApiActivity>('/activity'),
   inbox: () => request<ApiInbox>('/inbox'),
   inboxEmail: (id: string) => request<ApiInboxMessage>(`/inbox/${encodeURIComponent(id)}`),
   handleEmail: (id: string) => post<ApiInboxRun>(`/inbox/${encodeURIComponent(id)}/handle`),

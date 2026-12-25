@@ -31,12 +31,12 @@ export const GATE_LOG_TOUR: DriveStep[] = [
     },
   },
   {
-    element: '[data-tour="log-tabs"]',
-    popover: { title: 'Filter by verdict', description: 'All, Allowed, Blocked or Needs review, with live counts. The log refreshes by itself.', side: 'bottom' },
+    element: '[data-tour="log-view"]',
+    popover: { title: 'Two ways to read it', description: 'By email: one entry per email, with every step inside. All actions: every single row. The log refreshes by itself.', side: 'bottom' },
   },
   {
     element: '[data-tour="log-search"]',
-    popover: { title: 'Search', description: 'Find a document, a tool or a log number like #42.', side: 'bottom' },
+    popover: { title: 'Search', description: 'Find an email by its sender or subject.', side: 'bottom' },
   },
   {
     element: '[data-tour="log-chain"]',
@@ -48,7 +48,7 @@ export const GATE_LOG_TOUR: DriveStep[] = [
     },
   },
   {
-    popover: { title: 'Open any row', description: 'Click a row to see the exact action, every rule that fired and why, whether it ran, and its fingerprints.' },
+    popover: { title: 'Open any entry', description: 'Open an email to see its steps, then Full details to see the exact action, every rule that fired and why, whether it ran, and its fingerprints.' },
   },
 ]
 

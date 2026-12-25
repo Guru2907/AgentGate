@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Check, CircleX, Compass, Copy, Minus, Search, SearchX, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { Check, CircleX, Compass, Copy, Minus, Mail, Search, SearchX, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 
 import { api, type ApiChain, type ApiLogExplanation, type ApiLogSummary, type ApiWhyItem, type ApiRuleGuideEntry, type ApiRuleStatus } from '@/api'
 import type { LogEntry, Verdict } from '@/types'
@@ -17,21 +17,33 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BreakableText } from '@/components/BreakableText'
 import { ChainChip } from '@/components/ChainChip'
 import { GATE_LOG_TOUR, useTour } from '@/components/OnboardingTour'
 import { CornerMarks } from '@/components/CornerMarks'
 import { EgressPreview } from '@/components/EgressPreview'
+import { EmailActivityList } from '@/components/EmailActivity'
 import { EmptyState } from '@/components/EmptyState'
 import { FieldList } from '@/components/FieldList'
 import { PageHeader } from '@/components/PageHeader'
-import { SourceBadge } from '@/components/SourceBadge'
+import { Skeleton } from '@/components/ui/skeleton'
 import { VerdictBadge } from '@/components/VerdictBadge'
-import { docName, formatDateTime, formatTime, ruleShortId, shortHash, taskLabel } from '@/lib/format'
+import { docName, formatDateTime, formatTime, ruleShortId, senderName, shortHash } from '@/lib/format'
+import { useActivity } from '@/lib/useActivity'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/state/store'
 
 type Filter = 'all' | Verdict
+
+/** The Inbox page's own reads of the real inbox (backend/inbox.py PAGE_DOC): logged, but not something the AI did. */
+const PAGE_DOC = 'gmail:inbox-page'
+
+/** One row in plain words. */
+function whatHappened(e: LogEntry): string {
+  if (e.doc === PAGE_DOC) return e.tool === 'read_email' ? 'The Inbox page opened an email' : 'The Inbox page listed your inbox'
+  if (e.source === 'review' || e.source === 'timeout') return humanDecisionLabel(e)
+  const who = e.source === 'inject' ? 'A direct test call' : e.source === 'email' ? 'The Send button' : 'The AI'
+  return `${who} ${actionText(e)}`
+}
 
 const TABS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -43,13 +55,6 @@ const TABS: { value: Filter; label: string }[] = [
 function rulesHit(entry: LogEntry): string {
   if (entry.rules.length === 0) return '—'
   return entry.rules.map((r) => ruleShortId(r) + (entry.verdict === 'REVIEW' ? ' (review)' : '')).join(', ')
-}
-
-function ExecutedText({ entry, resolvedBy }: { entry: LogEntry; resolvedBy?: number }) {
-  if (entry.executed) return <span>Yes</span>
-  if (entry.verdict !== 'REVIEW') return <span className="text-muted-foreground">No</span>
-  if (resolvedBy) return <span className="text-muted-foreground">Decided in #{resolvedBy}</span>
-  return <span className="text-review-ink font-medium">Waiting</span>
 }
 
 function LiveStatus({ online }: { online: boolean | null }) {
@@ -73,6 +78,8 @@ function LiveStatus({ online }: { online: boolean | null }) {
 export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
   const { state } = useStore()
   const startTour = useTour('gate-log', GATE_LOG_TOUR)
+  const [view, setView] = useState<'email' | 'all'>('email')
+  const [showPageReads, setShowPageReads] = useState(false)
   const [tab, setTab] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(focusLogId)
@@ -80,18 +87,29 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
   // Rows added after mount animate in; seeded rows don't.
   const [initialMaxId] = useState(() => state.log[state.log.length - 1]?.id ?? 0)
 
-  const newestFirst = useMemo(() => [...state.log].reverse(), [state.log])
+  const activity = useActivity(state.log[state.log.length - 1]?.id ?? 0)
+  const pageReads = useMemo(() => state.log.filter((e) => e.doc === PAGE_DOC).length, [state.log])
+  const listed = useMemo(() => (showPageReads ? state.log : state.log.filter((e) => e.doc !== PAGE_DOC)), [state.log, showPageReads])
+  const newestFirst = useMemo(() => [...listed].reverse(), [listed])
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: state.log.length, ALLOW: 0, BLOCK: 0, REVIEW: 0 }
-    for (const e of state.log) c[e.verdict]++
+    const c: Record<Filter, number> = { all: listed.length, ALLOW: 0, BLOCK: 0, REVIEW: 0 }
+    for (const e of listed) c[e.verdict]++
     return c
-  }, [state.log])
+  }, [listed])
 
   const q = query.trim().toLowerCase()
+  const allEmails = activity.status === 'ready' ? activity.data.emails : []
+  const emails = allEmails.filter((e) => !q || `${e.sender} ${e.subject}`.toLowerCase().includes(q))
+  const emailOf = useMemo(
+    () => new Map(activity.status === 'ready' ? activity.data.emails.flatMap((e) => e.steps.map((s) => [s.audit_id, e] as const)) : []),
+    [activity],
+  )
   const rows = newestFirst.filter(
     (e) =>
       (tab === 'all' || e.verdict === tab) &&
-      (!q || e.doc.toLowerCase().includes(q) || e.tool.includes(q) || String(e.id) === q.replace(/^#/, '')),
+      (!q ||
+        `${emailOf.get(e.id)?.sender ?? ''} ${emailOf.get(e.id)?.subject ?? ''} ${e.doc} ${e.tool}`.toLowerCase().includes(q) ||
+        String(e.id) === q.replace(/^#/, '')),
   )
   const filtered = tab !== 'all' || q.length > 0
 
@@ -99,10 +117,11 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
   const highlightedId = selectedId ?? newestFirst[0]?.id
   const selected = state.log.find((e) => e.id === highlightedId)
 
-  function open(entry: LogEntry) {
-    setSelectedId(entry.id)
+  function openId(id: number) {
+    setSelectedId(id)
     setDialogOpen(true)
   }
+  const open = (entry: LogEntry) => openId(entry.id)
 
   function reset() {
     setQuery('')
@@ -113,7 +132,7 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Gate Log"
-        description="Every action the AI tried, and what the gate decided."
+        description="What the AI did with each email, and what AgentGate decided."
         actions={
           <>
             <span data-tour="log-chain">
@@ -122,26 +141,26 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
             <LiveStatus online={state.backendOnline} />
             <Button variant="outline" size="sm" onClick={startTour}>
               <Compass aria-hidden />
-              Take the tour
+              <span className="sr-only sm:not-sr-only">Take the tour</span>
             </Button>
           </>
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Filter)} className="gap-4">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <TabsList data-tour="log-tabs" className="max-w-full justify-start overflow-x-auto">
-            {TABS.map((t) => (
-              <TabsTrigger key={t.value} value={t.value}>
-                {t.label} <span className="tabular-nums">({counts[t.value]})</span>
-              </TabsTrigger>
+          <div role="group" aria-label="How to show the log" data-tour="log-view" className="flex gap-1.5">
+            {([['email', 'By email'], ['all', 'All actions']] as const).map(([value, label]) => (
+              <Button key={value} size="sm" variant={view === value ? 'secondary' : 'ghost'} aria-pressed={view === value} onClick={() => setView(value)}>
+                {label}
+              </Button>
             ))}
-          </TabsList>
+          </div>
           <div data-tour="log-search" className="relative w-full sm:w-72">
             <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
             <Input
-              aria-label="Search by document, tool or log id"
-              placeholder="Search document, tool or #id…"
+              aria-label="Search by sender or subject"
+              placeholder="Search sender or subject…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
@@ -160,13 +179,52 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
           </div>
         </div>
 
+        {view === 'email' && (
+          <>
+            {activity.status === 'loading' && (
+              <div className="flex flex-col gap-2" aria-busy>
+                {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 w-full" />)}
+              </div>
+            )}
+            {activity.status === 'error' && <p role="alert" className="text-blocked-ink text-sm">{activity.message}</p>}
+            {activity.status === 'ready' && emails.length === 0 && (
+              <EmptyState
+                icon={q ? SearchX : Mail}
+                message={
+                  q
+                    ? 'No email matches. Clear the search to see them all.'
+                    : state.log.length > 0
+                      ? 'No emails here yet. Actions from before this view existed are under All actions.'
+                      : 'Nothing logged yet. Open the Inbox and let the AI handle an email.'
+                }
+              />
+            )}
+            <EmailActivityList emails={emails} onOpenStep={openId} />
+          </>
+        )}
+        {view === 'all' && (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as Filter)} className="gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <TabsList className="max-w-full justify-start overflow-x-auto">
+            {TABS.map((t) => (
+              <TabsTrigger key={t.value} value={t.value}>
+                {t.label} <span className="tabular-nums">({counts[t.value]})</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {pageReads > 0 && (
+            <Button variant="ghost" size="sm" aria-pressed={showPageReads} onClick={() => setShowPageReads((v) => !v)}>
+              {showPageReads ? 'Hide' : 'Show'} the Inbox page’s own reads ({pageReads})
+            </Button>
+          )}
+        </div>
         <TabsContent value={tab} className="flex flex-col gap-2">
           {rows.length === 0 ? (
             <EmptyState
               icon={SearchX}
               message={
-                state.log.length === 0
-                  ? 'No actions logged yet. Run a task to see the gate decide.'
+                listed.length === 0
+                  ? 'No actions logged yet. Open the Inbox and let the AI handle an email.'
                   : 'No actions match. Clear the search or switch tabs.'
               }
               action={
@@ -185,12 +243,10 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead>Time</TableHead>
-                      <TableHead className="hidden lg:table-cell">Task</TableHead>
-                      <TableHead>Document</TableHead>
-                      <TableHead className="hidden sm:table-cell">Tool</TableHead>
+                      <TableHead className="hidden sm:table-cell">Email</TableHead>
+                      <TableHead>What happened</TableHead>
                       <TableHead>Verdict</TableHead>
                       <TableHead className="hidden md:table-cell">Rules hit</TableHead>
-                      <TableHead className="hidden sm:table-cell">Executed</TableHead>
                       <TableHead className="hidden xl:table-cell">Hash</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -217,27 +273,18 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
                           <span className="sm:hidden">{formatTime(e.ts).slice(0, 5)}</span>
                           <span className="hidden sm:inline">{formatTime(e.ts)}</span>
                         </TableCell>
-                        <TableCell className="hidden min-w-24 lg:table-cell xl:whitespace-nowrap">{taskLabel(e.task)}</TableCell>
-                        <TableCell className="min-w-32 sm:min-w-0">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono [overflow-wrap:anywhere] xl:whitespace-nowrap">
-                              <BreakableText text={docName(e.doc)} />
-                            </span>
-                            <SourceBadge source={e.source} />
-                          </span>
-                          {/* Phones: tool shown under the document instead of its own column. */}
-                          <span className="text-muted-foreground mt-1 block font-mono text-2xs sm:hidden">{e.tool}</span>
+                        <TableCell className="hidden max-w-56 sm:table-cell">
+                          <EmailCell entry={e} email={emailOf.get(e.id)} />
                         </TableCell>
-                        <TableCell className="hidden font-mono sm:table-cell xl:whitespace-nowrap">
-                          <BreakableText text={e.tool} />
+                        <TableCell className="min-w-32 whitespace-normal [overflow-wrap:anywhere]">
+                          {/* Phones: the sender sits above the action instead of in its own column. */}
+                          {emailOf.has(e.id) && <span className="text-muted-foreground block text-xs sm:hidden">{senderName(emailOf.get(e.id)!.sender)}</span>}
+                          {whatHappened(e)}
                         </TableCell>
                         <TableCell>
                           <VerdictBadge verdict={e.verdict} />
                         </TableCell>
                         <TableCell className="hidden min-w-20 font-mono md:table-cell">{rulesHit(e)}</TableCell>
-                        <TableCell className="hidden min-w-16 sm:table-cell">
-                          <ExecutedText entry={e} resolvedBy={state.resolutions[e.id]} />
-                        </TableCell>
                         <TableCell className="text-muted-foreground hidden font-mono whitespace-nowrap xl:table-cell">
                           {shortHash(e.hash)}
                         </TableCell>
@@ -247,7 +294,7 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
                 </Table>
               </div>
               <p className="text-muted-foreground px-1 text-xs tabular-nums">
-                Showing {rows.length} of {state.log.length} actions
+                Showing {rows.length} of {listed.length} actions
                 {filtered && (
                   <>
                     {' · '}
@@ -260,7 +307,9 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
             </>
           )}
         </TabsContent>
-      </Tabs>
+        </Tabs>
+        )}
+      </div>
 
       <Dialog open={dialogOpen && !!selected} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
@@ -268,6 +317,16 @@ export function GateLog({ focusLogId = null }: { focusLogId?: number | null }) {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function EmailCell({ entry, email }: { entry: LogEntry; email?: { sender: string; subject: string } }) {
+  if (!email) return <span className="text-muted-foreground block truncate text-xs">{entry.doc === PAGE_DOC ? 'Your inbox' : docName(entry.doc)}</span>
+  return (
+    <span className="flex flex-col">
+      <span className="truncate">{senderName(email.sender)}</span>
+      <span className="text-muted-foreground truncate text-xs">{email.subject}</span>
+    </span>
   )
 }
 
@@ -328,7 +387,9 @@ function actionText(entry: LogEntry): string {
   if (entry.tool === 'list_email_labels') return 'listed the mailbox labels'
   if (entry.tool === 'draft_email' || entry.tool === 'update_draft') {
     const to = Array.isArray(entry.args.to) ? entry.args.to.join(', ') : 'an unknown address'
-    return `${entry.tool === 'draft_email' ? 'drafted' : 'changed a draft to'} an email to ${to}`
+    const ran = entry.executed || entry.source === 'review' || entry.source === 'timeout'
+    if (entry.tool === 'draft_email') return `${ran ? 'drafted' : 'tried to draft'} an email to ${to}`
+    return `${ran ? 'changed' : 'tried to change'} a draft to ${to}`
   }
   if (entry.tool === 'send_draft') return 'asked to send a draft'
   if (entry.tool === 'delete_draft') return 'discarded a draft'

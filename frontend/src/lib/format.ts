@@ -52,6 +52,16 @@ export function formatDateTime(ts: string): string {
   return ts.length <= 8 ? `${ts} (date not recorded)` : ts.replace('T', ' ')
 }
 
+/** '2026-12-25T07:15:03+05:30' → '25 Dec, 07:15' */
+export function formatDayTime(ts: string): string {
+  if (ts.length <= 8) return ts
+  const day = new Date(`${ts.slice(0, 10)}T00:00:00`)
+  return `${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${ts.slice(11, 16)}`
+}
+
+/** 'Asha Rao <asha@x.example>' → 'Asha Rao' */
+export const senderName = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"(.*)"$/, '$1').trim() || from
+
 export function formatClock(date = new Date()): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }

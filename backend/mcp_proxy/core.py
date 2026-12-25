@@ -48,9 +48,10 @@ def _review_minutes() -> float:
 class GateProxy:
     def __init__(self, forward: Forward, policy: dict, workspace_id: int = 1,
                  session_minutes: float = SESSION_MINUTES, clock: Callable[[], float] = time.monotonic,
-                 doc: str = DOC):
+                 doc: str = DOC, on_logged: Callable[[int], None] | None = None):
         self.forward = forward
         self.doc = doc  # the audit log's "document": gmail:test-inbox (real) or gmail:demo-inbox (the web demo)
+        self.on_logged = on_logged  # told each new audit row id (the Inbox links it to the email being handled)
         self.policy = policy
         self.workspace_id = workspace_id
         self.session_seconds = session_minutes * 60
@@ -98,6 +99,8 @@ class GateProxy:
             audit_id = db.save(TASK, self.doc, {"tool": name, "args": redact.log_args(TASK, name, raw["args"], output)},
                                decision, executed, "mcp", self.workspace_id)
 
+        if self.on_logged:
+            self.on_logged(audit_id)
         if executed and name in ("draft_email", "update_draft"):
             draft_id = args.get("draftId") if name == "update_draft" else _draft_id(output)
             if draft_id:
