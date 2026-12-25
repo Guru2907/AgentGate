@@ -17,8 +17,13 @@ def _recipients(args: dict) -> str:
     return f" to {to}" if isinstance(to, str) and to else ""
 
 
-def ai_tried(tool: str, args: dict) -> str:
-    """One sentence: what the AI asked to do."""
+PAGE_READS = {"search_emails": "The Inbox page listed your test inbox.", "read_email": "The Inbox page opened an email."}
+
+
+def ai_tried(tool: str, args: dict, by_page: bool = False) -> str:
+    """One sentence: what the AI asked to do (or, for the Inbox page's own reads of the real inbox, what it read)."""
+    if by_page and tool in PAGE_READS:
+        return PAGE_READS[tool]
     args = args if isinstance(args, dict) else {}
     to = _recipients(args)
     sentences = {
@@ -94,11 +99,12 @@ def why(rules: list[str], reasons: list[str], guide: dict) -> list[dict[str, str
 
 
 def summary(tool: str, args: dict, verdict: str, rules: list[str], reasons: list[str], executed: bool,
-            guide: dict, origin_rules: list[str] | None = None, origin_reasons: list[str] | None = None) -> dict:
+            guide: dict, origin_rules: list[str] | None = None, origin_reasons: list[str] | None = None,
+            by_page: bool = False) -> dict:
     """The plain summary of one row. For a human or timeout decision, `origin_*` is why it went to review."""
     return {
         "headline": headline(verdict, rules),
-        "ai_tried": ai_tried(tool, args),
+        "ai_tried": ai_tried(tool, args, by_page),
         "why": why(rules, reasons, guide),
         "why_review": why(origin_rules or [], origin_reasons or [], guide),
         "outcome": outcome(tool, verdict, executed),

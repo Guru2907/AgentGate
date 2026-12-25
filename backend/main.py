@@ -767,6 +767,7 @@ def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict
         "summary": explain_text.summary(
             row.tool, row.args, row.verdict, row.rules, row.reasons, row.executed, RULE_GUIDE,
             origin.rules if origin else None, origin.reasons if origin else None,
+            by_page=row.doc == inbox.PAGE_DOC,
         ),
         "checks": checks,
         "run_steps": [step.model_dump() for step in run_steps],
@@ -997,8 +998,11 @@ def _inbox_error(exc: inbox.InboxError) -> HTTPException:
 
 @app.get("/api/inbox")
 def get_inbox(session: dict = Depends(auth.require_user)) -> dict:
-    return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()),
-            "emails": inbox.list_emails(session["workspace_id"])}
+    try:
+        emails = inbox.list_emails(session["workspace_id"])
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
+    return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()), "emails": emails}
 
 
 @app.post("/api/inbox/compose", status_code=201)
