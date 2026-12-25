@@ -88,3 +88,11 @@ def test_gmail_mode_rejects_ids_that_are_not_gmail_ids(gmail):
     (c, ws), _ = gmail
     assert c.get("/api/inbox/..%2Fsecret").status_code in (404, 409, 400)
     assert c.get("/api/inbox/a b").status_code in (404, 409, 400)
+
+
+def test_a_stuck_gmail_server_times_out_with_a_clear_message(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(inbox, "PAGE_TIMEOUT_S", 0.05)
+    with pytest.raises(inbox.InboxError, match="did not answer in time"):
+        inbox._run_gmail_page(asyncio.sleep(5))

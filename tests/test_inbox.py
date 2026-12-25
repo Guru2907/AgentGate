@@ -11,7 +11,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import db, main
+from backend import db, inbox, main
 from backend.mcp_proxy import demo_gmail
 
 ORIGIN = "http://localhost:5173"
@@ -214,6 +214,7 @@ def test_own_email_without_live_ai_is_refused_not_invented(api, monkeypatch):
 def test_gmail_mode_never_offers_compose(api, monkeypatch):
     c, _ = api
     monkeypatch.setenv("AGENTGATE_INBOX_MODE", "gmail")
+    monkeypatch.setattr(inbox, "_run_gmail_page", lambda coro: coro.close() or [])  # no real Gmail in tests
     assert c.get("/api/inbox").json()["mode"] == "gmail"
     assert c.post("/api/inbox/compose", json={"subject": "a", "body": "b"}).status_code == 409
 

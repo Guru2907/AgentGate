@@ -34,6 +34,7 @@ REAL_DOC = "gmail:test-inbox"
 PAGE_DOC = "gmail:inbox-page"  # the Inbox page listing/opening the real inbox (not the agent)
 LIST_QUERY = "in:inbox"
 LIST_MAX = 20  # the gate allows at most 20 results per search
+PAGE_TIMEOUT_S = 45  # a stuck Gmail server must not hang the page
 _GMAIL_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 SNIPPET = 140
 SHOW_KEYS = ("to", "cc", "subject", "body", "attachments", "messageId", "query", "draftId")
@@ -195,9 +196,11 @@ def _run_gmail_page(coro):
     import asyncio
 
     try:
-        return asyncio.run(coro)
+        return asyncio.run(asyncio.wait_for(coro, PAGE_TIMEOUT_S))
     except BaseExceptionGroup as group:  # MCP sessions wrap errors raised inside them in a task group
         raise _first_inbox_error(group) or group
+    except TimeoutError:
+        raise InboxError("The test Gmail did not answer in time. Try Refresh.") from None
 
 
 def _first_inbox_error(group: BaseExceptionGroup) -> InboxError | None:
