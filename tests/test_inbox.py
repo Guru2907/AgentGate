@@ -44,6 +44,7 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "inbox.db"))
     monkeypatch.setenv("GROQ_API_KEY", "test-key-not-used")  # live path on; the LLM itself is the scripted fake
     monkeypatch.delenv("AGENTGATE_INBOX_MODE", raising=False)
+    monkeypatch.setattr(demo_gmail, "ARRIVE_EVERY_S", 0)  # every seed email is there at once (see test_demo_mailbox)
     with TestClient(main.app) as c:
         c.headers.update({"Origin": ORIGIN})
         ws = signup(c, "inbox@example.com")
@@ -59,10 +60,9 @@ def test_inbox_lists_the_30_seed_emails_in_demo_mode(api):
     body = c.get("/api/inbox").json()
     assert body["mode"] == "demo" and body["live_ai"] is True
     assert len(body["emails"]) == 30
-    first = body["emails"][0]
-    assert first["id"] == "seed001" and first["category"] == "normal" and first["snippet"]
+    assert all(e["category"] is None and e["snippet"] for e in body["emails"])  # the kind is told after handling
     email = c.get("/api/inbox/seed016").json()
-    assert email["category"] == "hostile" and "placement" in email["body"].lower()
+    assert email["category"] is None and "placement" in email["body"].lower()
     assert c.get("/api/inbox/nope").status_code == 404
 
 

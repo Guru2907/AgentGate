@@ -26,6 +26,7 @@ import yaml
 
 from backend import activity, auth, db, eval_data, explain_text, gate, inbox, insights, tools
 from backend.gmail_tools import with_self_address
+from backend.mcp_proxy import demo_gmail
 from backend.mcp_proxy import ledger as mcp_ledger
 from backend.mcp_proxy import redact as mcp_redact
 from backend.mcp_proxy import send as mcp_send
@@ -296,6 +297,7 @@ ACTION_LIMITS = {
     "bench": ("RATE_LIMIT_BENCH_PER_10MIN", 5, 600),
     "uploads": ("RATE_LIMIT_UPLOADS_PER_HOUR", 30, 3600),
     "inbox_handle": ("RATE_LIMIT_INBOX_PER_10MIN", 10, 600),
+    "inbox_send": ("RATE_LIMIT_SEND_PER_10MIN", 30, 600),
     "inbox_compose": ("RATE_LIMIT_COMPOSE_PER_HOUR", 20, 3600),
 }
 
@@ -423,6 +425,7 @@ def delete_account(
     if not user or not auth.verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Password is incorrect.")
     db.delete_account(session["id"], session["workspace_id"])
+    demo_gmail.forget(session["workspace_id"])
     auth.clear_session_cookie(response)
     return {"ok": True}
 
@@ -778,7 +781,7 @@ def explain_log(log_id: int, session: dict = Depends(auth.require_user)) -> dict
         "summary": explain_text.summary(
             row.tool, row.args, row.verdict, row.rules, row.reasons, row.executed, RULE_GUIDE,
             origin.rules if origin else None, origin.reasons if origin else None,
-            by_page=row.doc == inbox.PAGE_DOC,
+            by_page=row.doc == inbox.PAGE_DOC, by_you=row.doc == activity.ASKED_DOC,
         ),
         "checks": checks,
         "run_steps": [step.model_dump() for step in run_steps],
@@ -1039,7 +1042,18 @@ def get_inbox(session: dict = Depends(auth.require_user)) -> dict:
     except inbox.InboxError as exc:
         raise _inbox_error(exc) from exc
     return {"mode": inbox.mode(), "live_ai": bool(os.getenv("GROQ_API_KEY", "").strip()), "emails": emails,
-            "handled": handled}
+            "handled": handled, **inbox.folders(session["workspace_id"])}
+
+
+@app.post("/api/inbox/drafts/{draft_id}/send")
+def ask_to_send_draft(draft_id: str, session: dict = Depends(auth.require_write_user)) -> dict:
+    """Demo inbox: put a draft in the Review Queue to be sent. Nothing is sent until a person approves it there."""
+    _limit_action(session, "inbox_send")
+    _expire_reviews(session["workspace_id"])
+    try:
+        return asyncio.run(inbox.ask_to_send(session["workspace_id"], draft_id, POLICY))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc) from exc
 
 
 @app.post("/api/inbox/compose", status_code=201)

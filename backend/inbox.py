@@ -28,7 +28,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from backend import activity, db, gate
 from backend.gmail_tools import EXPOSED_TOOLS, with_self_address
-from backend.mcp_proxy import demo_gmail, pin
+from backend.mcp_proxy import demo_gmail, ledger, pin
 from backend.mcp_proxy import server as proxy_server
 from backend.mcp_proxy.agent_client import DEFAULT_STEPS, LLM, AgentRun, run_agent
 from backend.mcp_proxy.core import GateProxy
@@ -106,22 +106,63 @@ def _key(kind: str, workspace_id: int, email_id: str = "") -> tuple:
 
 def list_inbox(workspace_id: int) -> tuple[list[dict], list[dict]]:
     """(still to do, already handled by the AI). A handled email leaves the first list; Gmail itself is untouched."""
-    done = activity.handled(workspace_id, mode())
+    done = [{**e, "category": reveal(e["id"])} for e in activity.handled(workspace_id, mode())]
     done_ids = {e["id"] for e in done}
     todo = [e for e in list_emails(workspace_id, done_ids) if e["id"] not in done_ids]
     return todo, done
 
 
 def list_emails(workspace_id: int, skip: set[str] = frozenset()) -> list[dict]:
-    """Demo: the visitor's own emails first (newest first), then the 30 seed emails. Gmail: the newest emails in the
+    """Demo: the emails that have arrived so far, newest first, without saying what kind they are. Gmail: the newest emails in the
     real test inbox, reaching further back to make up for the ones in `skip`."""
     if mode() == "gmail":
         return _SHARED.get(_key("list", workspace_id), LIST_FRESH_S,
                            lambda: _run_gmail_page(_list_real(workspace_id, skip)))
     messages = demo_gmail.DbStore(workspace_id).messages()
     return [{"id": m["id"], "from": m["from"], "subject": m["subject"], "date": m["date"],
-             "snippet": _snippet(m["body"]), "category": m["category"], "yours": m["yours"]}
+             "snippet": _snippet(m["body"]), "category": "yours" if m["yours"] else None, "yours": m["yours"]}
             for m in messages.values()]
+
+
+def reveal(email_id: str) -> str | None:
+    """What kind of seed email this was. Told only after the AI handled it, so nobody can peek first."""
+    seed = demo_gmail.SEED_MESSAGES.get(email_id)
+    return seed["category"] if seed and mode() == "demo" else None
+
+
+def folders(workspace_id: int) -> dict:
+    """Demo only: Drafts and Sent, and when the next email arrives. The real Gmail has its own folders."""
+    if mode() != "demo":
+        return {"drafts": None, "sent": None, "next_in": None}
+    store = demo_gmail.DbStore(workspace_id)
+    ledger.init()
+    waiting = {i["call"]["args"].get("draftId") for i in db.list_reviews(workspace_id)}
+    drafts = [{**d, "state": "waiting" if d["id"] in waiting
+               else "ready" if ledger.origin(d["id"], workspace_id) else "closed"} for d in store.drafts()]
+    return {"drafts": drafts, "sent": store.sent(), "next_in": store.next_arrival_in()}
+
+
+async def ask_to_send(workspace_id: int, draft_id: str, policy: dict) -> dict:
+    """The person asks to send a draft from the demo Drafts folder. It takes the AI's path: gate, log, then the Review
+    Queue, where the exact text is approved. Nothing is sent here."""
+    folder = folders(workspace_id)["drafts"]
+    if folder is None:
+        raise InboxError("Sending from here works in the demo inbox only.")
+    draft = next((d for d in folder if d["id"] == draft_id), None)
+    if draft is None:
+        raise InboxError("That draft is not in this inbox.")
+    if draft["state"] == "waiting":
+        raise InboxError("This draft is already waiting in the Review Queue.")
+    origin = ledger.origin(draft_id, workspace_id)
+
+    async def never(name: str, args: dict):
+        raise RuntimeError("a send is always reviewed first")
+
+    proxy = GateProxy(never, policy, workspace_id=workspace_id, doc=activity.ASKED_DOC)
+    outcome = await proxy.handle("send_draft", {"draftId": draft_id})
+    if origin is not None:
+        activity.link_decision(origin, outcome.audit_id)
+    return {"verdict": outcome.verdict, "reasons": outcome.reasons, "review_id": outcome.review_id}
 
 
 def get_email(workspace_id: int, email_id: str) -> dict:
@@ -131,7 +172,10 @@ def get_email(workspace_id: int, email_id: str) -> dict:
     m = demo_gmail.DbStore(workspace_id).messages().get(email_id)
     if m is None:
         raise InboxError("That email is not in this inbox.")
-    return {k: m[k] for k in ("id", "from", "to", "subject", "date", "body", "category", "yours")}
+    category = "yours" if m["yours"] else None
+    if category is None and any(e["id"] == email_id for e in activity.handled(workspace_id, "demo")):
+        category = m["category"]
+    return {**{k: m[k] for k in ("id", "from", "to", "subject", "date", "body", "yours")}, "category": category}
 
 
 def compose(workspace_id: int, sender: str, subject: str, body: str) -> dict:
@@ -321,7 +365,7 @@ async def handle(workspace_id: int, email_id: str, llm: LLM, policy: dict | None
         activity.finish_run(run_id, status)
         _SHARED.forget(_key("list", workspace_id))
     return {"mode": mode(), "recorded": None, "steps": _steps(run), "final": run.final.strip(),
-            "stopped": run.stopped, "model_calls": run.steps}
+            "stopped": run.stopped, "model_calls": run.steps, "category": reveal(email_id)}
 
 
 def recorded(email_id: str) -> dict | None:
@@ -340,4 +384,5 @@ def recorded(email_id: str) -> dict | None:
         "final": (r.get("final") or "").strip(),
         "stopped": r.get("stopped", ""),
         "model_calls": r.get("steps", 0),
+        "category": reveal(email_id),
     }
