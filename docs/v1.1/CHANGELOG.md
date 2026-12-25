@@ -1,0 +1,39 @@
+# Changelog: v1.1 and earlier
+
+History of the first version of AgentGate, up to the tag `v1.1`. For v2.0, see the [main changelog](../../CHANGELOG.md).
+
+## v1.1 (honest baseline, tag `v1.1`)
+
+- README: "Origin" section and accurate team credits.
+- Tests no longer write into the real `data/uploads/` folder, and the mail tests pin `MAILPIT_HOST`, so a local setting can't break them.
+- **Audit log dates**: new log and outbox rows store the full date and UTC offset (`2026-12-21T14:03:07+05:30`). Older rows keep their clock-only time, still verify in the hash chain, and the UI says "date not recorded" instead of showing today's date. Grouping rows into one run no longer mixes different days.
+- **Review approvals keep uploaded attachments**: an approved email now runs for the reviewer's workspace, so an uploaded resume is really attached (it used to be dropped while the outbox still listed it).
+- **One huge email can no longer freeze the server**: the email-address-list check (R5) was quadratic on long text (a 100k-character body took 71 s); it is now linear. Email subject and body are capped at 20,000 characters (longer = `R6_MALFORMED_CALL`, blocked before any scan). Hand-written case **mal-008** (100k-character body) therefore changes from ALLOW to **BLOCK**.
+- **Per-account rate limits** on `/api/inject` (30/min), `/api/check` (120/min), `/api/bench` (5 per 10 min) and uploads (30/hour); all env-tunable.
+- **Email sends are logged against the candidate**: the Email company Send button now uses `POST /api/email/send` instead of the attack-test endpoint `/api/inject`. Same gate path, but the Gate Log shows the real document and source `email` instead of "(injected)" / "a direct test call". `/api/inject` stays for Try-an-attack and the test cases.
+- **Clean emails are no longer blocked by R3**: an email about a document may now attach exactly that document (the candidate's own resume), and nothing else. This was the cause of all 5 false alarms in the Oct live run. The gate is unchanged; the run's policy adds that one path, labelled personal so R9 still applies (read a confidential file, then email the resume = still BLOCK). The composer preview and Gate Log explanations use the same per-run policy.
+- **Honest landing page**: tagline is now "The AI can be fooled. The gate still checks every action." (was "The gate can't."). The proof section shows wins and misses side by side, each from a committed result file: 200/200 *scripted* attacks (gate only), 0/100 false alarms, live AI 4/4 harmful actions stopped, **5/12 clean emails wrongly blocked** (fixed, not yet re-measured), 10–16 ms median, 162/164 hand-written cases. The eval harness uses the same per-run attachment rule as the app.
+
+## Post-hackathon improvements (from 7 Nov 2026)
+
+Improvements start after this point, based on a post-hackathon audit (kept locally).
+
+- **Gate Log explanations** (#38, Siddeshwar): click a decision for a plain-language walkthrough of every rule.
+- **Evaluation runs from the app are no longer saved** (#39): only `scripts/eval.py` writes published results.
+- **Reliable demo**: Run Task lists the bundled sample documents again; they use saved AI answers, so a hostile sample is blocked every time, offline. Email company drafts for samples use the saved plan unless `LLM_MODE=live`.
+- **Strict recipient check (R2)**: exactly one well-formed address; spaces, an empty local part, two `@` or two recipients are blocked. Subdomains of allowlisted domains are allowed when the policy opts in. Hand-written gaps rcp-003/013/017 closed.
+- **Daily AI limits**: live AI calls (uploads, live email drafts, red-team generation) are capped per account and for the whole server; sign-ups are capped per hour server-wide.
+- **Honest README**: demo steps match the app, live results come first, and each number says how it was measured.
+
+## afterhours-submission (31 Oct 2026)
+
+Tag `afterhours-submission` → commit `92f4b82` (31 Oct 2026, 09:18 IST), the 24-hour build submitted at
+AfterHours 1.0 (DBIT Bengaluru) by Team Y2K Devs. At submission, AgentGate had a deterministic permission
+gate (rules R1–R11 in `backend/gate.py` + `policy.yaml`) between a Groq tool-calling agent (live, replay or
+multi-step) and sandboxed mock tools. It had strict Pydantic schema checks, a per-run memory for "every step allowed"
+exfiltration (R9 tainted egress, R10 encoded/split data, R11 approval bound to the exact call), a human review queue
+that times out to deny, and an append-only, hash-chained SQLite audit log per workspace. It also included
+`/api/inject` for LLM-free attacks, accounts with Argon2/session cookie/CSRF, resume uploads with AI screening, an
+Email company composer, an Attack Bench (7-case bench, red team, 300-document eval, 164 hand-written cases,
+one-click attacks), a React + shadcn/ui frontend with a landing page and guided tours, CI, and a Vercel (frontend) +
+Render (backend) deploy config.

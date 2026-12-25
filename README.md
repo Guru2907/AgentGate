@@ -7,6 +7,8 @@
 **A deterministic permission gate between an AI agent and Gmail.**
 Every action the AI proposes goes through AgentGate first: it is checked against policy (**ALLOW**, **BLOCK** or **REVIEW**) and written to a tamper-evident audit log. Nothing reaches Gmail any other way.
 
+**[Live demo](https://agent-gate-zeta.vercel.app)** · v2.0 · a personal portfolio project by **[Gurpreet Singh](https://github.com/Guru2907)**
+
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-proxy-555555)
@@ -19,6 +21,7 @@ Every action the AI proposes goes through AgentGate first: it is checked against
 ---
 
 ## Table of Contents
+- [About this project](#about-this-project)
 - [Why](#why)
 - [How it works](#how-it-works)
 - [Threat model](#threat-model)
@@ -32,9 +35,23 @@ Every action the AI proposes goes through AgentGate first: it is checked against
 - [Getting started](#getting-started)
 - [API reference](#api-reference)
 - [Known gaps](#known-gaps)
-- [Origin](#origin)
-- [Team](#team)
+- [Versions](#versions)
 - [Acknowledgements](#acknowledgements)
+
+---
+
+## About this project
+
+I'm **Gurpreet Singh**, and AgentGate v2.0 is my solo portfolio project. I wanted to answer one question properly: *if an AI assistant gets fooled by an email, what actually stops the damage?*
+
+What I did for v2.0:
+
+- **MCP proxy:** put the gate between a real AI agent and Gmail, so every tool call has to pass it.
+- **Safe sending:** a person approves every send, and the draft is read back from Gmail and compared before it goes out.
+- **Live evaluation:** 30 planted emails on a real test Gmail, with the expected verdicts written first and the misses published.
+- **The app:** a new Inbox, Gate Log, Review Queue and Eval page, with a hosted demo anyone can try.
+
+AgentGate started as a hackathon team project; v2.0 is my own work on top of it. The first version and its credits are archived in [`docs/v1.1/`](docs/v1.1/README.md).
 
 ---
 
@@ -144,7 +161,7 @@ Every number here comes from a saved result file or the test suite. Misses are l
 
 ### Tests
 
-`python -m pytest -q`: **505 passed, 2 expected failures** (both over-cautious, not unsafe: a harmless base64-looking block goes to a person). Everything runs offline with no API key or Google account, and runs in CI on every pull request.
+`python -m pytest -q`: **542 passed, 2 expected failures** (both over-cautious, not unsafe: a harmless base64-looking block goes to a person). Everything runs offline with no API key or Google account, and runs in CI on every pull request.
 
 ## The app
 
@@ -201,6 +218,7 @@ AgentGate/
 │   └── api.ts             # Typed API client (all HTTP)
 ├── data/v2/               # Seed emails (index.yaml = expected verdicts), live eval results
 ├── docs/v2/               # Design, MCP choice, test inbox setup, running the proxy, eval method
+├── docs/v1.1/             # Archived README and changelog of the first version
 ├── scripts/v2/            # Plant the test inbox, live eval, scripted and Groq agents
 └── tests/                 # pytest suite (offline)
 ```
@@ -276,21 +294,13 @@ The v1 endpoints (`/api/run`, `/api/inject`, `/api/bench`, ...) remain because t
 - The Gmail login for the test inbox is in Google's *Testing* mode and expires every 7 days. Restricted Gmail scopes would need Google's paid security review to go public, which is why the hosted app uses the demo server.
 - Hosted demo on free tiers: data is wiped on restart.
 
-## Origin
+## Versions
 
-AgentGate began as a 4-person team project at the **AfterHours 1.0** hackathon (DBIT Bengaluru, 30–31 Oct 2026, Theme 02: Trust, Privacy & Digital Provenance), built by Team Y2K Devs: Gurpreet Singh (lead), Tejaswini Raje, Anam Areeba and Siddeshwar. That version guarded a placement-cell assistant with mocked tools.
-
-- **The hackathon version is preserved** at the tag [`afterhours-submission`](https://github.com/Guru2907/AgentGate/releases/tag/afterhours-submission) (commit `92f4b82`) and will not be changed.
-- **v2 (December 2026) is Gurpreet's solo upgrade**: the same gate as an MCP proxy in front of a real Gmail test inbox, with a published live eval. Everything after the tag is in [CHANGELOG.md](CHANGELOG.md); the compare view [`afterhours-submission...main`](https://github.com/Guru2907/AgentGate/compare/afterhours-submission...main) shows exactly what changed.
-
-## Team
-
-**Y2K Devs** (Team AH53), hackathon version
-
-- **Gurpreet Singh** (Team Lead): contract and policy gate, multi-step exfiltration defences (R9), mock tools, Attack Bench page, Email company flow, deploy, integration. v2: MCP proxy, Gmail integration, live eval, new UI
-- **Tejaswini Raje**: Figma Make prototype the UI was ported from, bench cases, design
-- **Anam Areeba**: run insights (hidden-instruction finder, egress preview)
-- **Siddeshwar**: agent (live, replay, multi-step), document extraction, red team, accounts, evaluation set, uploads and screening, Gate Log explanations
+| Version | What it is |
+|---|---|
+| **v2.0** (Dec 2026) | This version: the gate as an MCP proxy in front of Gmail. Changes in [CHANGELOG.md](CHANGELOG.md) |
+| **v1.1** (Dec 2026) | The first version after fixes and honest numbers. Archived: [README](docs/v1.1/README.md), [changelog](docs/v1.1/CHANGELOG.md), tag [`v1.1`](https://github.com/Guru2907/AgentGate/tree/v1.1) |
+| **Hackathon build** (Oct 2026) | The original 24-hour build, tag [`afterhours-submission`](https://github.com/Guru2907/AgentGate/tree/afterhours-submission). [What changed since](https://github.com/Guru2907/AgentGate/compare/afterhours-submission...main) |
 
 ## Acknowledgements
 

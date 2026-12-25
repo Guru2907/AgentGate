@@ -36,6 +36,9 @@ docs/*
 # ...and the v2 design docs (everything else in docs/ stays local)
 !docs/v2/
 !docs/v2/*.md
+# ...and the archived v1.1 docs
+!docs/v1.1/
+!docs/v1.1/*.md
 
 # Red team: each "Generate & score" batch (data/generated/ is the checked-in reference batch)
 data/redteam_live/
