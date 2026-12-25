@@ -261,3 +261,76 @@ def test_eval_latest_is_public_for_the_home_page(tmp_path, monkeypatch):
         r = c.get("/api/eval/latest")
         assert r.status_code == 200 and r.json()["summary"]["emails"] == 30
         assert c.get("/api/inbox").status_code == 401  # the inbox itself still needs a session
+
+
+# --- Decision Q1 after a review: AgentGate keeps no full copy of a decided Gmail draft ---
+
+SECRET_BODY = "Tuesday 10:00 works. " * 40  # longer than the 500-character preview
+
+
+def _ledger_ids(ws):
+    from contextlib import closing
+    from backend.mcp_proxy import ledger
+    ledger.init()
+    with closing(db._connect()) as conn:
+        return {r["draft_id"] for r in conn.execute("SELECT draft_id FROM draft_ledger WHERE workspace_id = ?", (ws,))}
+
+
+def _queue_send(c, ws, monkeypatch):
+    use_llm(monkeypatch, ScriptedLLM([tool("draft_email", {"to": [ALLOWED], "subject": "Re: role", "body": SECRET_BODY})]))
+    c.post("/api/inbox/seed001/handle")
+    draft_id = next(iter(_demo_drafts(ws)))
+    use_llm(monkeypatch, ScriptedLLM([tool("send_draft", {"draftId": draft_id})]))
+    review_id = c.post("/api/inbox/seed001/handle").json()["steps"][0]["review_id"]
+    assert draft_id in _ledger_ids(ws)
+    return draft_id, review_id
+
+
+def _stored_call(review_id, ws):
+    return db.get_review(review_id, ws)["call"]
+
+
+def test_denied_draft_leaves_no_full_copy_and_cannot_be_sent_later(api, monkeypatch):
+    c, ws = api
+    draft_id, review_id = _queue_send(c, ws, monkeypatch)
+    assert c.post(f"/api/review/{review_id}", json={"action": "deny"}).json()["decision"]["rules"] == ["HUMAN_DENIED"]
+
+    assert draft_id not in _ledger_ids(ws)
+    stored = _stored_call(review_id, ws)["args"]
+    assert "body" not in stored and stored["body_preview"] == SECRET_BODY[:500] and stored["body_sha256"]
+
+    use_llm(monkeypatch, ScriptedLLM([tool("send_draft", {"draftId": draft_id})]))
+    step = c.post("/api/inbox/seed001/handle").json()["steps"][0]
+    assert step["verdict"] == "BLOCK" and "R6_MALFORMED_CALL" in step["rules"] and step["review_id"] is None
+
+
+def test_expired_review_clears_the_draft_too(api, monkeypatch):
+    c, ws = api
+    draft_id, review_id = _queue_send(c, ws, monkeypatch)
+    from contextlib import closing
+    with closing(db._connect()) as conn, conn:
+        conn.execute("UPDATE review_queue SET expires_at = 0 WHERE id = ?", (review_id,))
+    c.get("/api/review")  # reading the queue expires overdue items
+
+    assert db.get_review(review_id, ws)["status"] == "expired"
+    assert draft_id not in _ledger_ids(ws)
+    assert "body" not in _stored_call(review_id, ws)["args"]
+
+
+def test_sent_draft_review_keeps_only_the_redacted_call(api, monkeypatch):
+    c, ws = api
+    draft_id, review_id = _queue_send(c, ws, monkeypatch)
+    item = next(i for i in c.get("/api/review").json() if i["id"] == review_id)
+    body = c.post(f"/api/review/{review_id}", json={"action": "approve", "call_hash": item["call_hash"]}).json()
+    assert body["decision"]["rules"] == ["HUMAN_APPROVED"]
+    assert draft_id not in _ledger_ids(ws)
+    stored = db.get_review(review_id, ws)
+    assert "body" not in stored["call"]["args"] and stored["call_hash"] == item["call_hash"]
+    assert c.get("/api/logs/verify").json()["ok"]
+
+
+def test_pending_review_still_shows_the_full_draft(api, monkeypatch):
+    c, ws = api
+    _, review_id = _queue_send(c, ws, monkeypatch)
+    item = next(i for i in c.get("/api/review").json() if i["id"] == review_id)
+    assert item["call"]["args"]["body"] == SECRET_BODY  # the person deciding sees exactly what would be sent
