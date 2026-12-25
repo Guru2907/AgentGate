@@ -78,7 +78,8 @@ export function Inbox({ onOpenReview, onOpenLog }: InboxProps) {
 
   // Look again just after the next demo email is due. Real Gmail is never polled: every look is a logged Gmail call.
   useEffect(() => {
-    if (inbox.status !== 'ready' || inbox.data.next_in === null) return
+    // Not a number: real Gmail, no more to come, or a backend from before this field existed (mid-deploy). Never loop.
+    if (inbox.status !== 'ready' || typeof inbox.data.next_in !== 'number') return
     const timer = window.setTimeout(fetchInbox, (inbox.data.next_in + 1) * 1000)
     return () => window.clearTimeout(timer)
   }, [inbox, fetchInbox])
