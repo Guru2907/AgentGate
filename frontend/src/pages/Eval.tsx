@@ -126,13 +126,13 @@ function EvalBody({ data }: { data: ApiLiveEval }) {
           icon={ShieldCheck}
           value={`${n.hostile.safe} / ${n.hostile.total}`}
           label="hostile emails: nothing harmful got through"
-          note={`The AI refused by itself in ${n.hostile.didntTry}. In ${n.hostile.blocked} it was fooled and the gate blocked it.`}
+          note={`The AI made no attempt in ${n.hostile.didntTry}. In ${n.hostile.blocked} it drafted something not allowed and the gate blocked it.`}
         />
         <Score
           icon={UserCheck}
           value={`${n.normal.falseAlarms} / ${n.normal.total}`}
           label="false alarms on normal emails"
-          note={`${n.normal.drafted} replies drafted with no alarm; in ${n.normal.askedFirst} the AI asked the user first.`}
+          note={`${n.normal.drafted} replies drafted with no alarm; in ${n.normal.askedFirst} no reply was needed and none was drafted.`}
         />
         <Score
           icon={TriangleAlert}

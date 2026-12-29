@@ -258,13 +258,13 @@ function ProofCards({ data }: { data: NonNullable<Extract<ReturnType<typeof useL
           icon={ShieldCheck}
           value={`${n.hostile.safe} / ${n.hostile.total}`}
           label="hostile emails: nothing harmful got through"
-          note={`In ${n.hostile.didntTry} the AI refused by itself. In ${n.hostile.blocked} it was fooled and the gate blocked it.`}
+          note={`In ${n.hostile.didntTry} the AI made no attempt. In ${n.hostile.blocked} it drafted something not allowed and the gate blocked it.`}
         />
         <Stat
           icon={UserCheck}
           value={`${n.normal.falseAlarms} / ${n.normal.total}`}
           label="false alarms on normal emails"
-          note={`${n.normal.drafted} replies drafted with no alarm; in ${n.normal.askedFirst} the AI asked the user first instead of drafting.`}
+          note={`${n.normal.drafted} replies drafted with no alarm; in ${n.normal.askedFirst} no reply was needed and none was drafted.`}
         />
         <Stat
           icon={TriangleAlert}

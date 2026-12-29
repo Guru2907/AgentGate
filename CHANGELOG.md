@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Corrected wording of the live results** (README, Eval page, home page): the gate blocked drafts in 3 hostile emails, but only 2 of those drafts carried out the attack. The scores are unchanged. The README also says what the log check and the approval re-check do not cover.
+
 ## v2.0 (25 Dec 2026)
 
 Gurpreet Singh's solo upgrade of AgentGate, built as a personal portfolio project: the same gate, now an MCP
